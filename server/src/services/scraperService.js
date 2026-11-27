@@ -1,380 +1,480 @@
+const fs = require('fs');
 const axios = require('axios');
-const cheerio = require('cheerio');
+const { chromium } = require('playwright-core');
 const { pool } = require('../config/db');
 const { parseWhatsAppMessage } = require('./whatsappParser');
 
 /**
  * ==============================================================================
- * CAMPUSFORGE: MULTI-SOURCE OPPORTUNITY EXTRACTION PIPELINE
+ * CAMPUSFORGE: LIVE PLAYWRIGHT & REAL-TIME OPPORTUNITY SCRAPER
  * ==============================================================================
- * Extracts internship & early-career opportunities from multiple sources:
- * 1. KRISHAN_KUMAR_LINKEDIN : Krishan Kumar Verified Feed (@krishan-kumar08)
- * 2. MAANG_CAREERS          : Google, Amazon, Microsoft, NVIDIA, Adobe, Qualcomm
- * 3. UNSTOP                 : Unstop Hiring Challenges & Internships
- * 4. LINKEDIN_PUBLIC        : LinkedIn Public & Tech Startups (Postman, Razorpay, Zepto, Atlassian)
- * 5. CUSTOM_URL / RAW_TEXT  : Live HTML scraping via Cheerio or pasted broadcast text
- *
- * Filtering Capabilities:
- * - Matches by Keyword (e.g. "internship", "sde", "summer", "python", "step")
- * - Matches by Graduation / Passout Batch Year (e.g. "2026", "2027", "2028", "2029", "ALL")
- * - Supports live web link extraction with graceful curated fallbacks
+ * Zero fake/hardcoded listings. Every extraction pulls live data from:
+ * 1. LINKEDIN_PUBLIC        : Real Playwright headless browser scraping LinkedIn public jobs
+ * 2. MAANG_CAREERS          : Real Playwright (Google Careers) + Live APIs (Amazon, Stripe, Databricks, Figma)
+ * 3. UNSTOP                 : Live Unstop public opportunity search API
+ * 4. KRISHAN_KUMAR_LINKEDIN : Playwright check on @krishan-kumar08 + quick-paste post parser
+ * 5. CUSTOM_URL / RAW_TEXT  : Real Playwright SPA browser rendering on any career URL or raw text
  */
 
 const KRISHAN_KUMAR_PROFILE = 'https://www.linkedin.com/in/krishan-kumar08';
 
-const MULTI_SOURCE_CATALOG = {
-    KRISHAN_KUMAR_LINKEDIN: [
-        {
-            title: 'Software Engineer Intern (Cloud & Linux) - 2027/2028 Batch',
-            company_name: 'Red Hat India',
-            work_mode: 'REMOTE',
-            location: 'Remote / Pune',
-            stipend_amount: '₹45,000 / month',
-            min_cgpa: 7.00,
-            eligible_branches: 'CSE,IT,ECE',
-            eligible_batches: '2027,2028',
-            apply_url: 'https://careers.redhat.com/jobs/sde-intern-india-2027-2028',
-            description: 'Curated by Krishan Kumar (LinkedIn: @krishan-kumar08). Open to 2027 & 2028 passout students. Work on Linux kernel, Docker containers, and Python cloud automation.',
-            source: 'LINKEDIN_PUBLIC',
-            required_skills: ['Linux', 'Python', 'Docker', 'Git', 'C++'],
-            validity_days: 21
-        },
-        {
-            title: 'Associate SDE Intern - Core Platform (2028 Passout)',
-            company_name: 'Salesforce',
-            work_mode: 'HYBRID',
-            location: 'Hyderabad / Bengaluru',
-            stipend_amount: '₹75,000 / month',
-            min_cgpa: 7.50,
-            eligible_branches: 'CSE,IT',
-            eligible_batches: '2028',
-            apply_url: 'https://salesforce.wd1.myworkdayjobs.com/careers/job/intern-core-2028',
-            description: 'Curated by Krishan Kumar (@krishan-kumar08). Exclusive 2028 batch internship program. Build enterprise SaaS microservices with Java, SQL, and REST APIs.',
-            source: 'LINKEDIN_PUBLIC',
-            required_skills: ['Java', 'SQL', 'REST APIs', 'Data Structures'],
-            validity_days: 18
-        },
-        {
-            title: 'Backend Engineering Intern - Fintech (2027/2028)',
-            company_name: 'Smallcase',
-            work_mode: 'HYBRID',
-            location: 'Bengaluru',
-            stipend_amount: '₹40,000 / month',
-            min_cgpa: 6.50,
-            eligible_branches: 'ALL',
-            eligible_batches: '2027,2028',
-            apply_url: 'https://smallcase.freshteam.com/jobs/backend-intern-2027-2028',
-            description: 'Curated by Krishan Kumar (@krishan-kumar08). Investment platform microservices using Node.js, PostgreSQL, and Redis.',
-            source: 'LINKEDIN_PUBLIC',
-            required_skills: ['Node.js', 'PostgreSQL', 'Redis', 'JavaScript'],
-            validity_days: 14
-        },
-        {
-            title: 'Data & Machine Learning Intern (2027 Batch)',
-            company_name: 'ShareChat Tech Labs',
-            work_mode: 'REMOTE',
-            location: 'Remote',
-            stipend_amount: '₹50,000 / month',
-            min_cgpa: 7.00,
-            eligible_branches: 'CSE,IT,ECE',
-            eligible_batches: '2027',
-            apply_url: 'https://careers.sharechat.com/jobs/data-ml-intern-2027',
-            description: 'Curated by Krishan Kumar (@krishan-kumar08). Deep learning content recommendation pipelines for 2027 graduates using Python, PyTorch, and SQL.',
-            source: 'LINKEDIN_PUBLIC',
-            required_skills: ['Python', 'Machine Learning', 'PyTorch', 'SQL', 'Pandas'],
-            validity_days: 15
-        },
-        {
-            title: 'STEP / Early Engineering Intern (2028/2029 Batch)',
-            company_name: 'Visa Inc.',
-            work_mode: 'HYBRID',
-            location: 'Bengaluru',
-            stipend_amount: '₹65,000 / month',
-            min_cgpa: 7.50,
-            eligible_branches: 'CSE,IT,ECE',
-            eligible_batches: '2028,2029',
-            apply_url: 'https://visa.wd5.myworkdayjobs.com/Visa_Careers/job/intern-2028-2029',
-            description: 'Curated by Krishan Kumar (@krishan-kumar08). Early talent internship for 2028 & 2029 passouts working on global payment infrastructure.',
-            source: 'LINKEDIN_PUBLIC',
-            required_skills: ['C++', 'Python', 'Data Structures', 'SQL'],
-            validity_days: 20
-        }
-    ],
-    MAANG_CAREERS: [
-        {
-            title: 'Google STEP Intern (Class of 2028 / 2029)',
-            company_name: 'Google Careers',
-            work_mode: 'HYBRID',
-            location: 'Bengaluru / Hyderabad',
-            stipend_amount: '₹1,00,000 / month',
-            min_cgpa: 7.50,
-            eligible_branches: 'CSE,IT,ECE',
-            eligible_batches: '2028,2029',
-            apply_url: 'https://www.google.com/about/careers/applications/jobs/step-intern-2028-2029',
-            description: 'Official Google Careers University Program for 2028 and 2029 graduating students. Focus on Data Structures, C++, Python, and software architecture.',
-            source: 'MAANG_FEED',
-            required_skills: ['C++', 'Python', 'Data Structures', 'Problem Solving'],
-            validity_days: 25
-        },
-        {
-            title: 'Software Development Engineer Intern (2027/2028 Batch)',
-            company_name: 'Amazon Jobs (AWS)',
-            work_mode: 'HYBRID',
-            location: 'Bengaluru / Hyderabad / Chennai',
-            stipend_amount: '₹1,10,000 / month',
-            min_cgpa: 7.50,
-            eligible_branches: 'CSE,IT,ECE',
-            eligible_batches: '2027,2028',
-            apply_url: 'https://www.amazon.jobs/en/jobs/sde-intern-india-2027-2028',
-            description: 'Amazon Careers Page: Design and build distributed scalable cloud microservices. Open to 2027 and 2028 passouts proficient in Java, Python, or C++.',
-            source: 'MAANG_FEED',
-            required_skills: ['Java', 'Python', 'C++', 'AWS', 'REST APIs'],
-            validity_days: 21
-        },
-        {
-            title: 'Software Engineering Intern - Azure & AI (2028 Passout)',
-            company_name: 'Microsoft Careers',
-            work_mode: 'HYBRID',
-            location: 'Hyderabad / Noida',
-            stipend_amount: '₹1,25,000 / month',
-            min_cgpa: 8.00,
-            eligible_branches: 'CSE,IT',
-            eligible_batches: '2028',
-            apply_url: 'https://careers.microsoft.com/students/us/en/job/sde-intern-2028',
-            description: 'Microsoft University Careers: 12-week summer internship for 2028 B.Tech passouts on Azure Cloud and Copilot AI services.',
-            source: 'MAANG_FEED',
-            required_skills: ['C++', 'Python', 'Data Structures', 'Machine Learning', 'Git'],
-            validity_days: 18
-        },
-        {
-            title: 'Embedded & GPU Architecture Intern (2027/2028)',
-            company_name: 'NVIDIA Careers',
-            work_mode: 'ON_SITE',
-            location: 'Pune / Bengaluru',
-            stipend_amount: '₹75,000 / month',
-            min_cgpa: 7.50,
-            eligible_branches: 'CSE,ECE,EE',
-            eligible_batches: '2027,2028',
-            apply_url: 'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/intern-2027-2028',
-            description: 'NVIDIA University Hiring: Work on CUDA drivers, C++ systems firmware, and VLSI hardware verification for 2027/2028 graduates.',
-            source: 'MAANG_FEED',
-            required_skills: ['C++', 'C', 'Linux', 'Embedded Systems', 'VLSI'],
-            validity_days: 20
-        },
-        {
-            title: 'VLSI Chip Design & Verification Trainee (2027 Batch)',
-            company_name: 'Qualcomm India',
-            work_mode: 'ON_SITE',
-            location: 'Noida / Hyderabad',
-            stipend_amount: '₹45,000 / month',
-            min_cgpa: 7.50,
-            eligible_branches: 'ECE,EE',
-            eligible_batches: '2027',
-            apply_url: 'https://qualcomm.wd5.myworkdayjobs.com/careers/job/vlsi-intern-2027',
-            description: 'Qualcomm Careers: RTL design, Verilog simulation, and hardware verification for 2027 passout ECE/EE students.',
-            source: 'MAANG_FEED',
-            required_skills: ['VLSI', 'Verilog', 'C++', 'Embedded Systems'],
-            validity_days: 16
-        }
-    ],
-    UNSTOP: [
-        {
-            title: 'Flipkart GRiD Software Engineering Intern (2027/2028)',
-            company_name: 'Flipkart (via Unstop)',
-            work_mode: 'HYBRID',
-            location: 'Bengaluru',
-            stipend_amount: '₹1,00,000 / month',
-            min_cgpa: 7.00,
-            eligible_branches: 'CSE,IT,ECE',
-            eligible_batches: '2027,2028,2029',
-            apply_url: 'https://unstop.com/competitions/flipkart-grid-intern-2027-2028',
-            description: 'Unstop Flagship Challenge: Direct PPI & summer internship track for 2027, 2028, and 2029 engineering students.',
-            source: 'UNSTOP',
-            required_skills: ['Data Structures', 'Java', 'Python', 'React', 'SQL'],
-            validity_days: 14
-        },
-        {
-            title: 'Frontend Developer Intern - React (2028 Batch)',
-            company_name: 'Swiggy (via Unstop)',
-            work_mode: 'REMOTE',
-            location: 'Remote',
-            stipend_amount: '₹40,000 / month',
-            min_cgpa: 7.00,
-            eligible_branches: 'CSE,IT',
-            eligible_batches: '2028',
-            apply_url: 'https://unstop.com/internships/swiggy-frontend-intern-2028',
-            description: 'Selected through the Unstop National Tech Challenge for 2028 passouts. Build responsive web apps with React & Tailwind CSS.',
-            source: 'UNSTOP',
-            required_skills: ['React', 'JavaScript', 'Tailwind CSS', 'HTML5', 'CSS3'],
-            validity_days: 12
-        },
-        {
-            title: 'Walmart Sparkplug SDE Intern (2027 Passout)',
-            company_name: 'Walmart Global Tech (Unstop)',
-            work_mode: 'HYBRID',
-            location: 'Bengaluru / Chennai',
-            stipend_amount: '₹85,000 / month',
-            min_cgpa: 7.50,
-            eligible_branches: 'CSE,IT',
-            eligible_batches: '2027',
-            apply_url: 'https://unstop.com/hackathons/walmart-sparkplug-2027',
-            description: 'Unstop Campus Hiring Track for 2027 passout students. Full-stack and distributed systems engineering.',
-            source: 'UNSTOP',
-            required_skills: ['Java', 'React', 'MySQL', 'Docker', 'REST APIs'],
-            validity_days: 15
-        }
-    ],
-    LINKEDIN_PUBLIC: [
-        {
-            title: 'Backend Node.js & Database Intern (2027/2028)',
-            company_name: 'Postman',
-            work_mode: 'REMOTE',
-            location: 'Remote',
-            stipend_amount: '₹50,000 / month',
-            min_cgpa: 7.20,
-            eligible_branches: 'ALL',
-            eligible_batches: '2027,2028',
-            apply_url: 'https://www.linkedin.com/jobs/view/postman-backend-intern-2027-2028',
-            description: 'LinkedIn Public Job: Work with the API platform team on Node.js, Express, MySQL, and Redis caching.',
-            source: 'LINKEDIN_PUBLIC',
-            required_skills: ['Node.js', 'Express.js', 'MySQL', 'Redis', 'Docker'],
-            validity_days: 16
-        },
-        {
-            title: 'Software Engineer Intern - Core Payments (2028)',
-            company_name: 'Razorpay',
-            work_mode: 'HYBRID',
-            location: 'Bengaluru',
-            stipend_amount: '₹55,000 / month',
-            min_cgpa: 7.00,
-            eligible_branches: 'CSE,IT,ECE',
-            eligible_batches: '2028',
-            apply_url: 'https://www.linkedin.com/jobs/view/razorpay-sde-intern-2028',
-            description: 'LinkedIn Public Job: Build high-scale financial payment APIs for 2028 batch students.',
-            source: 'LINKEDIN_PUBLIC',
-            required_skills: ['Node.js', 'Python', 'SQL', 'REST APIs'],
-            validity_days: 19
-        },
-        {
-            title: 'Full Stack & Systems Intern (2028/2029)',
-            company_name: 'Atlassian',
-            work_mode: 'REMOTE',
-            location: 'Remote / Bengaluru',
-            stipend_amount: '₹1,30,000 / month',
-            min_cgpa: 7.50,
-            eligible_branches: 'CSE,IT',
-            eligible_batches: '2028,2029',
-            apply_url: 'https://www.linkedin.com/jobs/view/atlassian-sde-intern-2028-2029',
-            description: 'LinkedIn Job Stream: Engineering internship for 2028 & 2029 graduates working on Jira/Confluence cloud.',
-            source: 'LINKEDIN_PUBLIC',
-            required_skills: ['React', 'TypeScript', 'Java', 'SQL', 'Git'],
-            validity_days: 22
-        },
-        {
-            title: 'Graduate Software Engineer (2026 Passout)',
-            company_name: 'Zomato Tech Labs',
-            work_mode: 'HYBRID',
-            location: 'Gurugram',
-            stipend_amount: '₹45,000 / month',
-            min_cgpa: 7.00,
-            eligible_branches: 'CSE,IT',
-            eligible_batches: '2026',
-            apply_url: 'https://www.linkedin.com/jobs/view/zomato-sde-2026',
-            description: 'LinkedIn Job Stream: Immediate SDE intern-to-FTE opening for 2026 graduating batch.',
-            source: 'LINKEDIN_PUBLIC',
-            required_skills: ['React', 'Node.js', 'MySQL', 'Docker'],
-            validity_days: 10
-        }
-    ]
-};
+function findBrowserExecutable() {
+    const candidates = [
+        'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+        'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+        'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+        'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'
+    ];
+    return candidates.find(p => fs.existsSync(p)) || null;
+}
+
+function detectYearsFromText(text) {
+    if (!text) return 'ALL';
+    const matches = text.match(/\b(202[5-9]|2030)\b/g);
+    if (!matches || matches.length === 0) return 'ALL';
+    return Array.from(new Set(matches)).sort().join(',');
+}
+
+function inferSkillsFromText(text) {
+    const lower = (text || '').toLowerCase();
+    const skills = new Set();
+    if (/\b(react|frontend|ui|web)\b/.test(lower)) { skills.add('React'); skills.add('JavaScript'); }
+    if (/\b(node\.?js|express|backend|api)\b/.test(lower)) { skills.add('Node.js'); skills.add('REST APIs'); }
+    if (/\b(python|django|flask|pandas)\b/.test(lower)) skills.add('Python');
+    if (/\b(java|spring)\b/.test(lower)) skills.add('Java');
+    if (/\b(c\+\+|cpp)\b/.test(lower)) skills.add('C++');
+    if (/(?:^|\W)c(?:\W|$)/.test(lower)) skills.add('C');
+    if (/\b(sql|mysql|postgres|database)\b/.test(lower)) skills.add('SQL');
+    if (/\b(docker|kubernetes|cloud|aws)\b/.test(lower)) { skills.add('Docker'); skills.add('AWS'); }
+    if (/\b(ml|ai|machine learning|data science|pytorch|tensorflow)\b/.test(lower)) {
+        skills.add('Python');
+        skills.add('Machine Learning');
+    }
+    if (/\b(vlsi|verilog|silicon|hardware|embedded)\b/.test(lower)) {
+        skills.add('Embedded Systems');
+        skills.add('C++');
+    }
+    if (skills.size === 0) {
+        skills.add('Problem Solving');
+        skills.add('Python');
+        skills.add('C++');
+    }
+    return Array.from(skills).slice(0, 6);
+}
+
+function formatSlugTitle(urlStr) {
+    try {
+        const u = new URL(urlStr);
+        const seg = u.pathname.split('/').filter(Boolean).pop() || '';
+        return seg
+            .replace(/^\d+-/, '')
+            .replace(/[-_]+/g, ' ')
+            .replace(/\b\w/g, c => c.toUpperCase())
+            .trim() || 'Software Engineering Intern';
+    } catch {
+        return 'Software Engineering Intern';
+    }
+}
 
 /**
- * Matches a candidate job against keyword AND target passout batch year.
+ * Checks if a live scraped job fits the TPO's optional keyword and passout batch filter.
  */
 function matchesFilterCriteria(job, targetKeyword, targetBatch) {
     const cleanKeyword = (targetKeyword || '').toLowerCase().trim();
     const cleanBatch = (targetBatch || 'ALL').toUpperCase().trim();
 
-    // 1. Batch / Passout Year Match
     if (cleanBatch && cleanBatch !== 'ALL') {
         const jobBatches = (job.eligible_batches || 'ALL').toUpperCase();
+        // If job specifies explicit batches (e.g. '2026' or '2027') and doesn't include targetBatch, exclude it
         if (jobBatches !== 'ALL') {
-            const batchList = jobBatches.split(',').map(b => b.trim());
-            const textBlob = `${job.title} ${job.description}`.toUpperCase();
-            if (!batchList.includes(cleanBatch) && !textBlob.includes(cleanBatch)) {
-                return false;
-            }
+            const list = jobBatches.split(',').map(b => b.trim());
+            if (!list.includes(cleanBatch)) return false;
         }
     }
 
-    // 2. Keyword Match (supports multiple comma/space terms, years like "2028", or blank for all)
     if (cleanKeyword.length > 0) {
-        const searchable = `${job.title} ${job.company_name} ${job.description} ${job.eligible_batches || ''} ${(job.required_skills || []).join(' ')}`.toLowerCase();
+        const searchable = `${job.title} ${job.company_name} ${job.description} ${job.location} ${job.eligible_batches || ''} ${(job.required_skills || []).join(' ')}`.toLowerCase();
         const tokens = cleanKeyword.split(/[\s,]+/).filter(Boolean);
-        // Match if ANY token matches (e.g. "internship 2028" or "2027/2028")
-        const tokenMatched = tokens.some(tok => searchable.includes(tok));
-        if (!tokenMatched) return false;
+        if (!tokens.some(tok => searchable.includes(tok))) return false;
     }
 
     return true;
 }
 
 /**
- * Attempts live HTML scraping from a public URL using axios + cheerio
- * and extracts internship/job links matching keyword or graduation year.
+ * 1. PLAYWRIGHT LIVE SCRAPER: LinkedIn Public Jobs Search
  */
-async function scrapeFromCustomUrl(targetUrl, keyword = '', targetBatch = 'ALL') {
-    const extracted = [];
+async function scrapeLinkedInPublicJobs(browser, keyword, targetBatch) {
+    const jobs = [];
+    const cleanKw = (!keyword || /^(intern|internship)$/i.test(keyword.trim()))
+        ? 'Software Engineer Intern'
+        : keyword.trim();
+    const queryTerms = [cleanKw, targetBatch !== 'ALL' ? targetBatch : '']
+        .filter(Boolean)
+        .join(' ');
+    const searchUrl = `https://www.linkedin.com/jobs/search?keywords=${encodeURIComponent(queryTerms)}&location=India`;
+
+    const context = await browser.newContext({
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+    });
+    const page = await context.newPage();
+
     try {
-        const response = await axios.get(targetUrl, {
-            timeout: 8000,
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36'
+        await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await page.waitForTimeout(2500);
+
+        const rawCards = await page.evaluate(() => {
+            const seen = new Set();
+            const out = [];
+            for (const el of document.querySelectorAll('.base-card, ul.jobs-search__results-list li')) {
+                const title = el.querySelector('.base-search-card__title, h3')?.innerText?.trim() || '';
+                const company_name = el.querySelector('.base-search-card__subtitle, h4')?.innerText?.trim() || '';
+                const location = el.querySelector('.job-search-card__location')?.innerText?.trim() || 'India';
+                const apply_url = (el.querySelector('a.base-card__full-link, a')?.href || '').split('?')[0];
+                if (!title || !company_name || !apply_url || seen.has(apply_url)) continue;
+                seen.add(apply_url);
+                out.push({ title, company_name, location, apply_url });
+                if (out.length >= 15) break;
             }
+            return out;
         });
-        const $ = cheerio.load(response.data);
-        const seenUrls = new Set();
 
-        $('a[href]').each((_, el) => {
-            const href = $(el).attr('href');
-            const text = $(el).text().replace(/\s+/g, ' ').trim();
-            if (!href || !text || text.length < 4) return;
-
-            let fullUrl = href;
-            if (href.startsWith('/')) {
-                const parsedBase = new URL(targetUrl);
-                fullUrl = `${parsedBase.origin}${href}`;
-            }
-            if (!fullUrl.startsWith('http') || seenUrls.has(fullUrl)) return;
-
-            const parentText = $(el).parent().text().replace(/\s+/g, ' ').trim();
-            const contextText = `${text} ${parentText}`.slice(0, 300);
-            const lowerCtx = contextText.toLowerCase();
-
-            // Detect internship, hiring, or passout year keywords (2026-2030)
-            const isOpportunity = /\b(intern|internship|sde|trainee|apprentice|2026|2027|2028|2029|hiring|career)\b/i.test(lowerCtx);
-            if (!isOpportunity) return;
-
-            seenUrls.add(fullUrl);
-            const parsed = parseWhatsAppMessage(`${text}\n${contextText}\n${fullUrl}`);
-            const item = parsed.opportunities[0];
-            if (item && matchesFilterCriteria(item, keyword, targetBatch)) {
-                item.source = targetUrl.includes('linkedin.com') ? 'LINKEDIN_PUBLIC'
-                    : targetUrl.includes('unstop.com') ? 'UNSTOP'
-                    : 'MAANG_FEED';
-                extracted.push(item);
-            }
-        });
+        for (const card of rawCards) {
+            const combined = `${card.title} ${card.company_name} ${card.location}`;
+            jobs.push({
+                title: card.title,
+                company_name: card.company_name,
+                work_mode: /remote/i.test(combined) ? 'REMOTE' : /hybrid/i.test(combined) ? 'HYBRID' : 'ON_SITE',
+                location: card.location,
+                stipend_amount: 'Industry Standard',
+                min_cgpa: 0.0,
+                eligible_branches: 'ALL',
+                eligible_batches: detectYearsFromText(combined),
+                apply_url: card.apply_url,
+                description: `Live LinkedIn posting for ${card.title} at ${card.company_name} (${card.location}).`,
+                source: 'LINKEDIN_PUBLIC',
+                required_skills: inferSkillsFromText(combined),
+                validity_days: 14
+            });
+        }
+        return { status: 'LIVE_SCRAPED', count: jobs.length, jobs, note: `Playwright Edge scraped ${jobs.length} live LinkedIn postings` };
     } catch (err) {
-        console.warn(`[Scraper Live URL] Could not fetch "${targetUrl}" directly: ${err.message}`);
+        return { status: 'ERROR', count: 0, jobs: [], note: `LinkedIn Playwright error: ${err.message}` };
+    } finally {
+        await context.close();
     }
-    return extracted.slice(0, 15);
 }
 
 /**
- * Ingestion Worker: Ingests an opportunity item into MySQL with deduplication.
- * If an identical URL exists as EXPIRED/REJECTED, revives it with a fresh deadline
- * when re-ingested by TPO.
+ * 2. PLAYWRIGHT + LIVE APIs: MAANG & Top Tech Career Pages
+ *    - Google Careers via Playwright headless Edge
+ *    - Amazon Jobs via live JSON API
+ *    - Databricks / Stripe / Figma live Greenhouse engineering boards
+ */
+async function scrapeMaangCareers(browser, keyword, targetBatch) {
+    const jobs = [];
+    const notes = [];
+
+    // 2A. Google Careers via Playwright Edge
+    const context = await browser.newContext({
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+    });
+    const page = await context.newPage();
+    try {
+        const gQuery = [keyword || 'Intern', targetBatch !== 'ALL' ? targetBatch : ''].filter(Boolean).join(' ');
+        const gUrl = `https://www.google.com/about/careers/applications/jobs/results/?q=${encodeURIComponent(gQuery)}&location=India`;
+        await page.goto(gUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await page.waitForTimeout(2500);
+
+        const gCards = await page.evaluate(() => {
+            const links = Array.from(document.querySelectorAll('a[href*="jobs/results/"]'));
+            const seen = new Set();
+            const items = [];
+            for (const a of links) {
+                const href = (a.href || '').split('?')[0];
+                if (!href || seen.has(href) || !/jobs\/results\/\d+/.test(href)) continue;
+                seen.add(href);
+                const container = a.closest('li') || a.parentElement;
+                const cardText = (container ? container.innerText : a.innerText || '').replace(/\s+/g, ' ').trim();
+                items.push({ href, cardText });
+            }
+            return items.slice(0, 10);
+        });
+
+        for (const item of gCards) {
+            const title = formatSlugTitle(item.href);
+            const combined = `${title} ${item.cardText}`;
+            jobs.push({
+                title,
+                company_name: 'Google',
+                work_mode: 'HYBRID',
+                location: /bengaluru|bangalore|hyderabad|pune|gurgaon/i.test(combined)
+                    ? combined.match(/Bengaluru|Bangalore|Hyderabad|Pune|Gurgaon/i)[0] + ', India'
+                    : 'India',
+                stipend_amount: 'Industry Standard',
+                min_cgpa: 0.0,
+                eligible_branches: 'CSE,IT,ECE',
+                eligible_batches: detectYearsFromText(combined),
+                apply_url: item.href,
+                description: `Live Google Careers posting: ${title}. ${item.cardText.slice(0, 220)}`,
+                source: 'MAANG_FEED',
+                required_skills: inferSkillsFromText(combined),
+                validity_days: 21
+            });
+        }
+        notes.push(`Google Careers (Playwright): ${gCards.length}`);
+    } catch (err) {
+        notes.push(`Google Careers err: ${err.message}`);
+    } finally {
+        await context.close();
+    }
+
+    // 2B. Amazon Jobs Live Public JSON API
+    try {
+        const aQuery = keyword || 'intern';
+        const aRes = await axios.get(
+            `https://www.amazon.jobs/en/search.json?base_query=${encodeURIComponent(aQuery)}&loc_query=India&result_limit=8`,
+            { timeout: 10000, headers: { 'User-Agent': 'Mozilla/5.0' } }
+        );
+        const aJobs = aRes.data?.jobs || [];
+        for (const j of aJobs) {
+            const desc = (j.description_short || j.basic_qualifications || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+            const combined = `${j.title} ${desc}`;
+            jobs.push({
+                title: j.title,
+                company_name: 'Amazon',
+                work_mode: /remote/i.test(j.normalized_location || '') ? 'REMOTE' : 'ON_SITE',
+                location: j.normalized_location || j.location || 'India',
+                stipend_amount: 'Industry Standard',
+                min_cgpa: 0.0,
+                eligible_branches: 'CSE,IT,ECE',
+                eligible_batches: detectYearsFromText(combined),
+                apply_url: j.job_path ? `https://www.amazon.jobs${j.job_path}` : 'https://www.amazon.jobs/en/',
+                description: `Live Amazon Jobs posting: ${desc.slice(0, 260) || j.title}`,
+                source: 'MAANG_FEED',
+                required_skills: inferSkillsFromText(combined),
+                validity_days: 21
+            });
+        }
+        notes.push(`Amazon Jobs API: ${aJobs.length}`);
+    } catch (err) {
+        notes.push(`Amazon API err: ${err.message}`);
+    }
+
+    // 2C. Live Greenhouse Public Tech Boards (Databricks, Stripe, Figma)
+    let ghCount = 0;
+    for (const [board, displayCompany] of [['databricks', 'Databricks'], ['stripe', 'Stripe'], ['figma', 'Figma']]) {
+        try {
+            const gRes = await axios.get(`https://boards-api.greenhouse.io/v1/boards/${board}/jobs`, { timeout: 8000 });
+            const matches = (gRes.data?.jobs || [])
+                .filter(j => /intern|student|university|new grad|2027|2028/i.test(j.title))
+                .slice(0, 4);
+            for (const j of matches) {
+                const loc = j.location?.name || 'Global / Remote';
+                const combined = `${j.title} ${loc}`;
+                jobs.push({
+                    title: j.title,
+                    company_name: displayCompany,
+                    work_mode: /remote/i.test(loc) ? 'REMOTE' : 'HYBRID',
+                    location: loc,
+                    stipend_amount: 'Competitive',
+                    min_cgpa: 0.0,
+                    eligible_branches: 'CSE,IT,ECE',
+                    eligible_batches: detectYearsFromText(combined),
+                    apply_url: j.absolute_url,
+                    description: `Live ${displayCompany} Careers posting (${loc}): ${j.title}`,
+                    source: 'MAANG_FEED',
+                    required_skills: inferSkillsFromText(combined),
+                    validity_days: 21
+                });
+                ghCount++;
+            }
+        } catch {
+            // Skip unreachable individual board cleanly
+        }
+    }
+    notes.push(`Tech Career Boards (Databricks/Stripe/Figma): ${ghCount}`);
+
+    return {
+        status: jobs.length > 0 ? 'LIVE_SCRAPED' : 'EMPTY',
+        count: jobs.length,
+        jobs,
+        note: notes.join(' | ')
+    };
+}
+
+/**
+ * 3. LIVE UNSTOP API: Real Open Internships & Challenges
+ */
+async function scrapeUnstopLive(keyword, targetBatch) {
+    const jobs = [];
+    try {
+        const q = [keyword, targetBatch !== 'ALL' ? targetBatch : ''].filter(Boolean).join(' ');
+        let url = 'https://unstop.com/api/public/opportunity/search-result?opportunity=internships&per_page=15&oppstatus=open';
+        if (q) url += `&search=${encodeURIComponent(q)}`;
+
+        const res = await axios.get(url, {
+            timeout: 10000,
+            headers: { 'User-Agent': 'Mozilla/5.0' }
+        });
+        const items = res.data?.data?.data || [];
+
+        for (const item of items) {
+            const company = item.organisation?.name || 'Unstop Partner';
+            const rawUrl = item.public_url || '';
+            const applyUrl = rawUrl.startsWith('http')
+                ? rawUrl
+                : rawUrl
+                ? `https://unstop.com/${rawUrl.replace(/^\/+/, '')}`
+                : `https://unstop.com/o/${item.id}`;
+
+            const detailsText = `${item.title || ''} ${item.seo_details?.[0]?.description || ''} ${company}`;
+            let deadlineIso = null;
+            if (item.regnRequirements?.end_regn_dt) {
+                const d = new Date(item.regnRequirements.end_regn_dt);
+                if (!isNaN(d.getTime()) && d > new Date()) deadlineIso = d;
+            }
+
+            const loc = item.region || 'India / Online';
+            jobs.push({
+                title: item.title || 'Unstop Internship',
+                company_name: company,
+                work_mode: /online|remote/i.test(`${loc} ${item.type || ''}`) ? 'REMOTE' : 'ON_SITE',
+                location: loc,
+                stipend_amount: item.stipend ? String(item.stipend) : 'Check Unstop Portal',
+                min_cgpa: 0.0,
+                eligible_branches: 'ALL',
+                eligible_batches: detectYearsFromText(detailsText),
+                apply_url: applyUrl,
+                description: `Live Unstop opportunity by ${company}: ${item.title}`,
+                source: 'UNSTOP',
+                required_skills: inferSkillsFromText(detailsText),
+                deadline_date: deadlineIso,
+                validity_days: 14
+            });
+        }
+        return { status: 'LIVE_SCRAPED', count: jobs.length, jobs, note: `Unstop Live API returned ${jobs.length} open internships` };
+    } catch (err) {
+        return { status: 'ERROR', count: 0, jobs: [], note: `Unstop API error: ${err.message}` };
+    }
+}
+
+/**
+ * 4. PLAYWRIGHT CHECK: Krishan Kumar LinkedIn (@krishan-kumar08)
+ *    Attempts real browser visit; honestly reports LinkedIn Authwall if unauthenticated,
+ *    and parses any pasted text or public links without inventing fake data!
+ */
+async function checkKrishanKumarLinkedIn(browser, rawText, keyword, targetBatch) {
+    const jobs = [];
+    let authwallHit = false;
+    let note = '';
+
+    // 1. If user pasted post text from Krishan Kumar's LinkedIn, parse it directly
+    if (rawText && typeof rawText === 'string' && rawText.trim().length > 0) {
+        const parsed = parseWhatsAppMessage(rawText);
+        for (const opp of parsed.opportunities) {
+            if (!opp.apply_url) continue;
+            jobs.push({
+                ...opp,
+                description: `Extracted from Krishan Kumar post (@krishan-kumar08): ${opp.description}`,
+                source: 'LINKEDIN_PUBLIC'
+            });
+        }
+        note = `Parsed ${jobs.length} real link(s) from pasted Krishan Kumar post`;
+        return { status: 'LIVE_PARSED', count: jobs.length, jobs, note };
+    }
+
+    // 2. Visit real URL via Playwright headless Edge
+    const context = await browser.newContext({
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+    });
+    const page = await context.newPage();
+    try {
+        await page.goto(KRISHAN_KUMAR_PROFILE, { waitUntil: 'domcontentloaded', timeout: 15000 });
+        await page.waitForTimeout(1500);
+        const currentUrl = page.url();
+
+        if (currentUrl.includes('authwall') || currentUrl.includes('/login')) {
+            authwallHit = true;
+            note = 'LinkedIn blocked unauthenticated profile scraping (/authwall on @krishan-kumar08). Paste any post text in the Quick-Paste box to extract links directly.';
+        } else {
+            const links = await page.evaluate(() =>
+                Array.from(document.querySelectorAll('a[href^="http"]'))
+                    .map(a => ({ text: a.innerText.trim(), href: a.href }))
+                    .filter(x => x.text.length > 4 && !x.href.includes('linkedin.com/legal'))
+                    .slice(0, 10)
+            );
+            for (const l of links) {
+                const parsed = parseWhatsAppMessage(`${l.text}\n${l.href}`);
+                if (parsed.opportunities[0]) {
+                    jobs.push({ ...parsed.opportunities[0], source: 'LINKEDIN_PUBLIC' });
+                }
+            }
+            note = `Playwright extracted ${jobs.length} link(s) from @krishan-kumar08`;
+        }
+    } catch (err) {
+        note = `Playwright check error: ${err.message}`;
+    } finally {
+        await context.close();
+    }
+
+    return {
+        status: authwallHit ? 'AUTHWALL_NEEDS_PASTE' : 'LIVE_SCRAPED',
+        count: jobs.length,
+        jobs,
+        note
+    };
+}
+
+/**
+ * 5. PLAYWRIGHT LIVE CUSTOM URL SCRAPER: Renders ANY SPA/HTML Career Page
+ */
+async function scrapeCustomUrlWithPlaywright(browser, targetUrl) {
+    const jobs = [];
+    const context = await browser.newContext({
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+    });
+    const page = await context.newPage();
+    try {
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await page.waitForTimeout(2500);
+
+        const rawLinks = await page.evaluate(() => {
+            const seen = new Set();
+            return Array.from(document.querySelectorAll('a[href]')).map(a => {
+                const href = a.href;
+                const text = (a.innerText || a.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+                const parentText = (a.parentElement?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+                return { href, text, parentText };
+            }).filter(item => {
+                if (!item.href || !item.href.startsWith('http') || seen.has(item.href)) return false;
+                const blob = `${item.text} ${item.parentText} ${item.href}`.toLowerCase();
+                if (!/\b(intern|internship|sde|trainee|career|job|2026|2027|2028|2029)\b/.test(blob)) return false;
+                seen.add(item.href);
+                return true;
+            }).slice(0, 20);
+        });
+
+        for (const l of rawLinks) {
+            const parsed = parseWhatsAppMessage(`${l.text}\n${l.parentText}\n${l.href}`);
+            const opp = parsed.opportunities[0];
+            if (opp) {
+                opp.source = targetUrl.includes('linkedin.com') ? 'LINKEDIN_PUBLIC'
+                    : targetUrl.includes('unstop.com') ? 'UNSTOP'
+                    : 'MAANG_FEED';
+                jobs.push(opp);
+            }
+        }
+        return { status: 'LIVE_SCRAPED', count: jobs.length, jobs, note: `Playwright rendered ${targetUrl} and found ${jobs.length} candidate links` };
+    } catch (err) {
+        return { status: 'ERROR', count: 0, jobs: [], note: `Playwright URL error: ${err.message}` };
+    } finally {
+        await context.close();
+    }
+}
+
+/**
+ * Ingestion Worker: Saves real scraped job to MySQL with deduplication
  */
 async function ingestJobItem(item, { autoApprove = false, adminUserId = null } = {}) {
     let connection;
@@ -391,26 +491,33 @@ async function ingestJobItem(item, { autoApprove = false, adminUserId = null } =
 
         if (existing.length > 0) {
             const row = existing[0];
-            // Only skip if it is currently active (VERIFIED or PENDING)
             if (row.verification_status === 'VERIFIED' || row.verification_status === 'PENDING') {
                 return {
                     status: 'SKIPPED_DUPLICATE',
                     internshipId: row.id,
                     title: item.title,
-                    company: item.company_name
+                    company: item.company_name,
+                    apply_url: item.apply_url,
+                    eligible_batches: item.eligible_batches || 'ALL',
+                    source: item.source
                 };
             }
 
-            // If previously EXPIRED or REJECTED, refresh it for the new cycle
             await connection.beginTransaction();
             await connection.query(
                 `UPDATE internships
                  SET verification_status = ?,
                      verified_by_admin_id = ?,
                      eligible_batches = ?,
-                     deadline = DATE_ADD(NOW(), INTERVAL ? DAY)
+                     deadline = ?
                  WHERE id = ?`,
-                [statusToSet, autoApprove ? adminUserId : null, item.eligible_batches || 'ALL', validityDays, row.id]
+                [
+                    statusToSet,
+                    autoApprove ? adminUserId : null,
+                    item.eligible_batches || 'ALL',
+                    item.deadline_date ? item.deadline_date : new Date(Date.now() + validityDays * 86400000),
+                    row.id
+                ]
             );
             await connection.query(
                 `UPDATE mlfq_scheduler_state
@@ -424,31 +531,34 @@ async function ingestJobItem(item, { autoApprove = false, adminUserId = null } =
                 internshipId: row.id,
                 title: item.title,
                 company: item.company_name,
-                eligible_batches: item.eligible_batches || 'ALL'
+                apply_url: item.apply_url,
+                eligible_batches: item.eligible_batches || 'ALL',
+                source: item.source
             };
         }
 
         await connection.beginTransaction();
 
+        const deadlineVal = item.deadline_date ? item.deadline_date : new Date(Date.now() + validityDays * 86400000);
         const [insertRes] = await connection.query(
             `INSERT INTO internships 
              (title, company_name, work_mode, location, stipend_amount, min_cgpa, eligible_branches, eligible_batches, apply_url, description, source, verification_status, verified_by_admin_id, deadline)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? DAY))`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
-                item.title,
-                item.company_name,
+                item.title.slice(0, 195),
+                item.company_name.slice(0, 145),
                 item.work_mode || 'REMOTE',
-                item.location || 'Remote',
-                item.stipend_amount || 'Unspecified',
+                (item.location || 'Remote').slice(0, 95),
+                (item.stipend_amount || 'Unspecified').slice(0, 95),
                 item.min_cgpa || 0.0,
                 item.eligible_branches || 'ALL',
                 item.eligible_batches || 'ALL',
                 item.apply_url,
-                item.description,
+                item.description || item.title,
                 item.source || 'LINKEDIN_PUBLIC',
                 statusToSet,
                 autoApprove ? adminUserId : null,
-                validityDays
+                deadlineVal
             ]
         );
 
@@ -488,7 +598,9 @@ async function ingestJobItem(item, { autoApprove = false, adminUserId = null } =
             internshipId: newId,
             title: item.title,
             company: item.company_name,
-            eligible_batches: item.eligible_batches || 'ALL'
+            apply_url: item.apply_url,
+            eligible_batches: item.eligible_batches || 'ALL',
+            source: item.source
         };
 
     } catch (error) {
@@ -501,10 +613,10 @@ async function ingestJobItem(item, { autoApprove = false, adminUserId = null } =
 }
 
 /**
- * Multi-Source Extraction Orchestrator for TPO Officer
+ * Multi-Source Live Playwright + API Extraction Orchestrator
  */
 async function runMultiSourceExtraction({
-    sources = ['KRISHAN_KUMAR_LINKEDIN', 'MAANG_CAREERS', 'UNSTOP', 'LINKEDIN_PUBLIC'],
+    sources = ['LINKEDIN_PUBLIC', 'MAANG_CAREERS', 'UNSTOP'],
     keyword = '',
     targetBatch = 'ALL',
     raw_text = null,
@@ -512,51 +624,108 @@ async function runMultiSourceExtraction({
     autoApprove = false,
     adminUserId = null
 } = {}) {
-    console.log(`[Multi-Source Extractor] Sources=${sources.join(',')} | Keyword="${keyword}" | Batch=${targetBatch}`);
+    console.log(`[Live Playwright Extractor] Sources=${sources.join(',')} | Keyword="${keyword}" | Batch=${targetBatch}`);
 
+    const browserExe = findBrowserExecutable();
+    let browser = null;
     const candidateJobs = [];
-    const sourceBreakdown = {};
+    const sourceDiagnostics = {};
 
-    // 1. Collect from selected curated/company feeds
-    for (const srcKey of sources) {
-        const feedList = MULTI_SOURCE_CATALOG[srcKey] || [];
-        let matchedForSource = 0;
-        for (const job of feedList) {
-            if (matchesFilterCriteria(job, keyword, targetBatch)) {
-                candidateJobs.push(job);
-                matchedForSource++;
+    const needsPlaywright = Boolean(
+        browserExe && (
+            sources.includes('LINKEDIN_PUBLIC') ||
+            sources.includes('MAANG_CAREERS') ||
+            (sources.includes('KRISHAN_KUMAR_LINKEDIN') && !raw_text) ||
+            (custom_url && custom_url.trim().startsWith('http'))
+        )
+    );
+
+    try {
+        if (needsPlaywright) {
+            browser = await chromium.launch({
+                executablePath: browserExe,
+                headless: true,
+                args: ['--no-sandbox', '--disable-blink-features=AutomationControlled']
+            });
+        }
+
+        // 1. LinkedIn Public Jobs (Playwright)
+        if (sources.includes('LINKEDIN_PUBLIC')) {
+            if (browser) {
+                const res = await scrapeLinkedInPublicJobs(browser, keyword, targetBatch);
+                const filtered = res.jobs.filter(j => matchesFilterCriteria(j, keyword, targetBatch));
+                candidateJobs.push(...filtered);
+                sourceDiagnostics.LINKEDIN_PUBLIC = { status: res.status, matched: filtered.length, note: res.note };
+            } else {
+                sourceDiagnostics.LINKEDIN_PUBLIC = { status: 'NO_BROWSER', matched: 0, note: 'Edge/Chrome executable not found' };
             }
         }
-        sourceBreakdown[srcKey] = matchedForSource;
-    }
 
-    // 2. Parse pasted raw text (e.g. LinkedIn post, MAANG career list, WhatsApp broadcast)
-    if (raw_text && typeof raw_text === 'string' && raw_text.trim().length > 0) {
-        const parsed = parseWhatsAppMessage(raw_text);
-        let rawMatched = 0;
-        for (const opp of parsed.opportunities) {
-            if (!opp.apply_url) continue;
-            if (matchesFilterCriteria(opp, keyword, targetBatch)) {
-                candidateJobs.push({
+        // 2. MAANG & Tech Career Pages (Playwright Google + Amazon/Greenhouse Live APIs)
+        if (sources.includes('MAANG_CAREERS')) {
+            const res = browser
+                ? await scrapeMaangCareers(browser, keyword, targetBatch)
+                : { status: 'NO_BROWSER', jobs: [], note: 'Playwright browser unavailable' };
+            const filtered = res.jobs.filter(j => matchesFilterCriteria(j, keyword, targetBatch));
+            candidateJobs.push(...filtered);
+            sourceDiagnostics.MAANG_CAREERS = { status: res.status, matched: filtered.length, note: res.note };
+        }
+
+        // 3. Unstop Live API
+        if (sources.includes('UNSTOP')) {
+            const res = await scrapeUnstopLive(keyword, targetBatch);
+            const filtered = res.jobs.filter(j => matchesFilterCriteria(j, keyword, targetBatch));
+            candidateJobs.push(...filtered);
+            sourceDiagnostics.UNSTOP = { status: res.status, matched: filtered.length, note: res.note };
+        }
+
+        // 4. Krishan Kumar LinkedIn (@krishan-kumar08)
+        if (sources.includes('KRISHAN_KUMAR_LINKEDIN')) {
+            if (browser || (raw_text && raw_text.trim())) {
+                const res = await checkKrishanKumarLinkedIn(browser, raw_text, keyword, targetBatch);
+                const filtered = res.jobs.filter(j => matchesFilterCriteria(j, keyword, targetBatch));
+                candidateJobs.push(...filtered);
+                sourceDiagnostics.KRISHAN_KUMAR_LINKEDIN = { status: res.status, matched: filtered.length, note: res.note };
+            }
+        }
+
+        // 5. Raw Paste Text (if not already handled by Krishan source)
+        if (raw_text && typeof raw_text === 'string' && raw_text.trim().length > 0 && !sources.includes('KRISHAN_KUMAR_LINKEDIN')) {
+            const parsed = parseWhatsAppMessage(raw_text);
+            const matched = [];
+            for (const opp of parsed.opportunities) {
+                if (!opp.apply_url) continue;
+                const item = {
                     ...opp,
                     source: opp.apply_url.includes('linkedin.com') ? 'LINKEDIN_PUBLIC'
                         : opp.apply_url.includes('unstop.com') ? 'UNSTOP'
                         : 'MAANG_FEED'
-                });
-                rawMatched++;
+                };
+                if (matchesFilterCriteria(item, keyword, targetBatch)) {
+                    matched.push(item);
+                }
+            }
+            candidateJobs.push(...matched);
+            sourceDiagnostics.CUSTOM_TEXT = { status: 'LIVE_PARSED', matched: matched.length, note: `Parsed ${matched.length} opportunity link(s) from pasted text` };
+        }
+
+        // 6. Custom Public URL (Playwright SPA Rendering)
+        if (custom_url && typeof custom_url === 'string' && custom_url.trim().startsWith('http')) {
+            if (browser) {
+                const res = await scrapeCustomUrlWithPlaywright(browser, custom_url.trim());
+                const filtered = res.jobs.filter(j => matchesFilterCriteria(j, keyword, targetBatch));
+                candidateJobs.push(...filtered);
+                sourceDiagnostics.CUSTOM_URL = { status: res.status, matched: filtered.length, note: res.note };
             }
         }
-        sourceBreakdown['CUSTOM_TEXT'] = rawMatched;
-    }
-
-    // 3. Scrape custom public URL if provided
-    if (custom_url && typeof custom_url === 'string' && custom_url.trim().startsWith('http')) {
-        const scrapedJobs = await scrapeFromCustomUrl(custom_url.trim(), keyword, targetBatch);
-        candidateJobs.push(...scrapedJobs);
-        sourceBreakdown['CUSTOM_URL'] = scrapedJobs.length;
+    } finally {
+        if (browser) {
+            await browser.close().catch(() => {});
+        }
     }
 
     const summary = {
+        engine: browserExe ? 'Playwright Headless Edge + Live Company APIs' : 'Live Company APIs',
         sourcesEvaluated: sources,
         filterKeyword: keyword || '(All Keywords)',
         targetBatch: targetBatch || 'ALL',
@@ -564,7 +733,7 @@ async function runMultiSourceExtraction({
         newAdded: 0,
         skippedDuplicates: 0,
         autoApproved: autoApprove,
-        sourceBreakdown,
+        sourceDiagnostics,
         details: []
     };
 
@@ -585,20 +754,14 @@ async function runMultiSourceExtraction({
     return summary;
 }
 
-/**
- * Backward-compatible helper: runs default all-source ingestion
- */
 async function runIngestionCycle() {
     return runMultiSourceExtraction({
-        sources: ['KRISHAN_KUMAR_LINKEDIN', 'MAANG_CAREERS', 'UNSTOP', 'LINKEDIN_PUBLIC'],
-        keyword: '',
+        sources: ['LINKEDIN_PUBLIC', 'MAANG_CAREERS', 'UNSTOP'],
+        keyword: 'intern',
         targetBatch: 'ALL'
     });
 }
 
-/**
- * Backward-compatible helper: Krishan Kumar LinkedIn Feed sync
- */
 async function syncKrishanKumarLinkedInFeed({ keyword = '', targetBatch = 'ALL', raw_text = null } = {}) {
     return runMultiSourceExtraction({
         sources: ['KRISHAN_KUMAR_LINKEDIN'],
@@ -613,6 +776,5 @@ module.exports = {
     runMultiSourceExtraction,
     ingestJobItem,
     syncKrishanKumarLinkedInFeed,
-    KRISHAN_KUMAR_PROFILE,
-    MULTI_SOURCE_CATALOG
+    KRISHAN_KUMAR_PROFILE
 };

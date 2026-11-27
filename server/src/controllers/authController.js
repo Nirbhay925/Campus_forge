@@ -217,7 +217,7 @@ async function verifyAndRegisterStudent(req, res) {
  * Enforces single active session: blocks concurrent logins on other devices unless force_logout is passed.
  */
 async function login(req, res) {
-    const { email, password, force_logout } = req.body || {};
+    const { email, password, force_logout, expected_role } = req.body || {};
 
     if (!email || !password) {
         return res.status(400).json({
@@ -247,11 +247,13 @@ async function login(req, res) {
             if (users.length > 0) user = users[0];
         }
 
-        // If user not found
-        if (!user) {
+        // If user not found OR user belongs to a different portal role (ERP isolation)
+        if (!user || (expected_role && user.user_type !== expected_role)) {
             return res.status(401).json({
                 success: false,
-                message: 'Invalid credentials. If this is your first time, please click "Register (New Student)" to activate your account with college OTP.'
+                message: expected_role === 'STUDENT'
+                    ? 'Invalid student credentials. If this is your first time, click "Create Student Account" to register.'
+                    : 'Invalid credentials for this portal.'
             });
         }
 

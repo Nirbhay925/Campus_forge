@@ -3,26 +3,37 @@ import StudentPortal from './components/StudentPortal';
 import FacultyPortal from './components/FacultyPortal';
 import AdminPortal from './components/AdminPortal';
 import { 
-  GraduationCap, Briefcase, ShieldCheck, LogOut, User, 
-  MapPin, Lock, Mail, ChevronRight, School, Sparkles, AlertCircle,
+  GraduationCap, Briefcase, ShieldCheck, LogOut,
+  MapPin, Lock, Mail, ChevronRight, School, AlertCircle,
   KeyRound, CheckCircle2, ShieldAlert, ArrowLeft, RefreshCw
 } from 'lucide-react';
 
+function detectPortalMode() {
+  const path = window.location.pathname.toLowerCase();
+  if (path.startsWith('/faculty')) return 'FACULTY';
+  if (path.startsWith('/tpo') || path.startsWith('/admin')) return 'ADMIN';
+  return 'STUDENT';
+}
+
 export default function App() {
+  const portalMode = detectPortalMode(); // 'STUDENT' | 'FACULTY' | 'ADMIN'
+  const tokenStorageKey = `cf_token_${portalMode}`;
+  const userStorageKey = `cf_user_${portalMode}`;
+
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [authMode, setAuthMode] = useState('signin'); // 'signin' | 'signup'
 
-  // Sign In state
+  // Sign In state (always starts empty — NO auto-load / test credential buttons)
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [loadingLogin, setLoadingLogin] = useState(false);
   const [loginError, setLoginError] = useState(null);
   const [loginSuccess, setLoginSuccess] = useState(null);
-  const [lockedSessionInfo, setLockedSessionInfo] = useState(null); // { is_locked, active_device, last_active_at }
+  const [lockedSessionInfo, setLockedSessionInfo] = useState(null);
 
-  // Sign Up state (First-time GEHU OTP Registration)
-  const [signupStep, setSignupStep] = useState(1); // 1: Input details -> 2: Enter OTP
+  // Student Sign Up state (First-time GEHU OTP Registration)
+  const [signupStep, setSignupStep] = useState(1);
   const [signupName, setSignupName] = useState('');
   const [signupRoll, setSignupRoll] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
@@ -34,24 +45,40 @@ export default function App() {
   const [signupError, setSignupError] = useState(null);
   const [signupSuccess, setSignupSuccess] = useState(null);
 
-  // Restore session from localStorage if available
+  // Optional Faculty Registration state (visible ONLY on /faculty)
+  const [facRegName, setFacRegName] = useState('');
+  const [facRegEmail, setFacRegEmail] = useState('');
+  const [facRegPassword, setFacRegPassword] = useState('');
+  const [facRegEmpCode, setFacRegEmpCode] = useState('');
+  const [facRegDept, setFacRegDept] = useState('CSE');
+  const [facRegDesignation, setFacRegDesignation] = useState('Assistant Professor');
+  const [facRegSecret, setFacRegSecret] = useState('');
+
+  // Restore isolated portal session from localStorage if valid for this portal
   useEffect(() => {
-    const savedToken = localStorage.getItem('cf_token');
-    const savedUser = localStorage.getItem('cf_user');
+    const savedToken = localStorage.getItem(tokenStorageKey);
+    const savedUser = localStorage.getItem(userStorageKey);
     if (savedToken && savedUser) {
       try {
-        setToken(savedToken);
-        setUser(JSON.parse(savedUser));
+        const parsed = JSON.parse(savedUser);
+        if (parsed.user_type === portalMode) {
+          setToken(savedToken);
+          setUser(parsed);
+        } else {
+          localStorage.removeItem(tokenStorageKey);
+          localStorage.removeItem(userStorageKey);
+        }
       } catch (e) {
-        localStorage.clear();
+        localStorage.removeItem(tokenStorageKey);
+        localStorage.removeItem(userStorageKey);
       }
     }
-  }, []);
+  }, [portalMode, tokenStorageKey, userStorageKey]);
 
-  // Handle Login with Single Device Lock Check
+  // Handle Login strictly scoped to this portal's role
   const handleLogin = async (identifier, password, forceLogout = false) => {
     if (!identifier || !password) {
-      setLoginError('Please enter both your college email / roll number and password.');
+      setLoginError('Please enter both your Email / ID and Password.');
       return;
     }
 
@@ -64,16 +91,16 @@ export default function App() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          email: identifier.trim(), 
+        body: JSON.stringify({
+          email: identifier.trim(),
           password,
-          force_logout: forceLogout
+          force_logout: forceLogout,
+          expected_role: portalMode
         })
       });
       const data = await res.json();
 
       if (res.status === 409 && data.is_locked) {
-        // Device Lock Active: another device is logged in
         setLockedSessionInfo(data);
         return;
       }
@@ -81,10 +108,9 @@ export default function App() {
       if (data.success && data.token) {
         setToken(data.token);
         setUser(data.user);
-        localStorage.setItem('cf_token', data.token);
-        localStorage.setItem('cf_user', JSON.stringify(data.user));
+        localStorage.setItem(tokenStorageKey, data.token);
+        localStorage.setItem(userStorageKey, JSON.stringify(data.user));
         setLoginSuccess(data.message || 'Login successful!');
-        // Clear login inputs upon successful sign-in so credentials don't linger
         setEmailInput('');
         setPasswordInput('');
         setLoginError(null);
@@ -98,7 +124,7 @@ export default function App() {
     }
   };
 
-  // Handle Step 1 of Sign Up: Request 6-digit OTP
+  // Student Registration Step 1: Request 6-digit OTP
   const handleRequestOtp = async (e) => {
     e.preventDefault();
     setSignupError(null);
@@ -114,7 +140,6 @@ export default function App() {
     }
 
     setLoadingSignup(true);
-
     try {
       const res = await fetch('/api/auth/request-otp', {
         method: 'POST',
@@ -139,7 +164,7 @@ export default function App() {
     }
   };
 
-  // Handle Step 2 of Sign Up: Verify OTP & Activate Account
+  // Student Registration Step 2: Verify OTP & Activate Account
   const handleVerifyOtpAndRegister = async (e) => {
     e.preventDefault();
     setSignupError(null);
@@ -150,7 +175,6 @@ export default function App() {
     }
 
     setLoadingSignup(true);
-
     try {
       const res = await fetch('/api/auth/verify-otp-register', {
         method: 'POST',
@@ -170,8 +194,13 @@ export default function App() {
       if (data.success && data.token) {
         setToken(data.token);
         setUser(data.user);
-        localStorage.setItem('cf_token', data.token);
-        localStorage.setItem('cf_user', JSON.stringify(data.user));
+        localStorage.setItem(tokenStorageKey, data.token);
+        localStorage.setItem(userStorageKey, JSON.stringify(data.user));
+        setSignupName('');
+        setSignupRoll('');
+        setSignupEmail('');
+        setSignupPassword('');
+        setSignupOtp('');
       } else {
         setSignupError(data.message);
       }
@@ -182,13 +211,48 @@ export default function App() {
     }
   };
 
-  // Handle Logout (Releases MySQL device session lock)
+  // Faculty Registration (Only accessible on /faculty)
+  const handleRegisterFaculty = async (e) => {
+    e.preventDefault();
+    setSignupError(null);
+    setLoadingSignup(true);
+    try {
+      const res = await fetch('/api/auth/register-faculty', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          full_name: facRegName.trim(),
+          email: facRegEmail.trim(),
+          password: facRegPassword,
+          employee_code: facRegEmpCode.trim(),
+          department: facRegDept,
+          designation: facRegDesignation,
+          faculty_secret_code: facRegSecret.trim()
+        })
+      });
+      const data = await res.json();
+      if (data.success && data.token) {
+        setToken(data.token);
+        setUser(data.user);
+        localStorage.setItem(tokenStorageKey, data.token);
+        localStorage.setItem(userStorageKey, JSON.stringify(data.user));
+      } else {
+        setSignupError(data.message || 'Registration failed.');
+      }
+    } catch (err) {
+      setSignupError('Error registering faculty: ' + err.message);
+    } finally {
+      setLoadingSignup(false);
+    }
+  };
+
+  // Handle Logout
   const handleLogout = async () => {
     try {
       if (token) {
         await fetch('/api/auth/logout', {
           method: 'POST',
-          headers: { 
+          headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${token}`
           }
@@ -199,11 +263,10 @@ export default function App() {
     } finally {
       setUser(null);
       setToken(null);
-      localStorage.removeItem('cf_token');
-      localStorage.removeItem('cf_user');
+      localStorage.removeItem(tokenStorageKey);
+      localStorage.removeItem(userStorageKey);
       setLockedSessionInfo(null);
       setAuthMode('signin');
-      // Completely clear inputs and errors upon logout
       setEmailInput('');
       setPasswordInput('');
       setLoginError(null);
@@ -211,29 +274,33 @@ export default function App() {
     }
   };
 
-  // Quick Staff Demo Fill (until official university staff directory integration)
-  const setStaffCredentials = (type) => {
-    setAuthMode('signin');
-    setLockedSessionInfo(null);
-    setLoginError(null);
-    setLoginSuccess(null);
-    if (type === 'nirbhay') {
-      setEmailInput('nirbhaytripathi.240111116@gehu.ac.in');
-      setPasswordInput('Nirbhay@123');
-    } else if (type === 'rahul') {
-      setEmailInput('rahul.rawat@gehu.ac.in');
-      setPasswordInput('Password@123');
-    } else if (type === 'faculty') {
-      setEmailInput('prof.verma@gehu.ac.in');
-      setPasswordInput('Faculty@123');
-    } else if (type === 'tpo') {
-      setEmailInput('tpo@gehu.ac.in');
-      setPasswordInput('Admin@123');
-    } else if (type === 'clear') {
-      setEmailInput('');
-      setPasswordInput('');
-    }
-  };
+  // Portal Metadata (Role-specific styling & labels)
+  const portalMeta = portalMode === 'FACULTY'
+    ? {
+        badge: 'Departmental Faculty Coordinator Portal',
+        title: 'Faculty Placement & Circular Desk',
+        subtitle: 'Submit department placement notices and WhatsApp internship circulars to TPO.',
+        headerTag: 'Faculty Portal',
+        emailLabel: 'Faculty Official Email',
+        emailPlaceholder: 'e.g. faculty@gehu.ac.in'
+      }
+    : portalMode === 'ADMIN'
+    ? {
+        badge: 'Training & Placement Cell (TPO) Desk',
+        title: 'TPO Administration & Live Ingestion Portal',
+        subtitle: 'Moderate campus drives, run live Playwright opportunity extraction, and monitor OS MLFQ queues.',
+        headerTag: 'TPO Central Desk',
+        emailLabel: 'TPO Official Email',
+        emailPlaceholder: 'e.g. tpo@gehu.ac.in'
+      }
+    : {
+        badge: 'Graphic Era Hill University, Bhimtal',
+        title: 'Student Placement & Internship ERP',
+        subtitle: 'Official student placement portal for Graphic Era Hill University. Upload your resume and track verified internships tailored to your passout batch.',
+        headerTag: 'Student ERP',
+        emailLabel: 'College Email or Roll Number',
+        emailPlaceholder: 'e.g. 240111116 or name.rollno@gehu.ac.in'
+      };
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans selection:bg-blue-600 selection:text-white">
@@ -241,8 +308,6 @@ export default function App() {
       <header className="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-50 shadow-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
-            
-            {/* Logo & University Name */}
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-700 to-indigo-500 flex items-center justify-center font-black text-xl text-white shadow-md">
                 GE
@@ -251,7 +316,7 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <span className="font-extrabold text-base tracking-tight text-white">CampusForge</span>
                   <span className="text-3xs px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-300 border border-blue-500/20 font-medium">
-                    Placement Cell
+                    {portalMeta.headerTag}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 text-xs text-slate-400">
@@ -261,7 +326,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* User Profile & Logout */}
             <div className="flex items-center gap-3">
               {user ? (
                 <div className="flex items-center gap-3">
@@ -272,7 +336,7 @@ export default function App() {
                   <button
                     onClick={handleLogout}
                     className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-rose-950/60 hover:text-rose-400 text-slate-300 rounded-lg text-xs font-medium transition border border-slate-700"
-                    title="Sign Out (Releases Device Lock)"
+                    title="Sign Out"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     <span>Sign Out</span>
@@ -280,11 +344,10 @@ export default function App() {
                 </div>
               ) : (
                 <div className="text-xs text-slate-400 hidden sm:block">
-                  Training & Placement Portal
+                  {portalMode === 'STUDENT' ? 'University Student ERP' : 'Training & Placement Cell'}
                 </div>
               )}
             </div>
-
           </div>
         </div>
 
@@ -308,7 +371,7 @@ export default function App() {
                     <ShieldCheck className="w-3.5 h-3.5" /> TPO Central Desk
                   </span>
                 )}
-                <span className="text-slate-400 text-3xs hidden sm:inline">• Academic Session 2025–2026</span>
+                <span className="text-slate-400 text-3xs hidden sm:inline">• Academic Session 2026–2027</span>
               </div>
 
               <div className="text-3xs text-slate-400">
@@ -322,105 +385,113 @@ export default function App() {
       {/* 2. MAIN WORKSPACE */}
       <main className="flex-1 w-full flex flex-col">
         {!token ? (
-          /* ============================================================== */
-          /* HOME PAGE WITH GRAPHIC ERA BHIMTAL CAMPUS IN BACKGROUND        */
-          /* ============================================================== */
           <div className="relative flex-1 flex items-center justify-center min-h-[calc(100vh-4rem)] p-4 sm:p-6 overflow-hidden">
-            {/* Real Campus Photo Background with Gradient Overlay */}
-            <div 
+            <div
               className="absolute inset-0 bg-cover bg-center bg-no-repeat scale-105 transform filter blur-2xs brightness-90"
               style={{ backgroundImage: "url('/campus.png'), url('/campus.webp')" }}
             ></div>
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-900/80 to-slate-900/60 backdrop-blur-xs"></div>
 
-            {/* Content Container */}
             <div className="relative z-10 w-full max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center my-6">
-              
-              {/* Left Column: Campus Introduction */}
+              {/* Left Column: Portal Context */}
               <div className="lg:col-span-6 text-white space-y-4 text-center lg:text-left">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-200 text-xs font-medium">
                   <School className="w-3.5 h-3.5" />
-                  Graphic Era Hill University, Bhimtal
+                  {portalMeta.badge}
                 </div>
                 <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white leading-tight">
-                  Campus Placement & Internship Intelligence
+                  {portalMeta.title}
                 </h1>
                 <p className="text-sm text-slate-300 leading-relaxed max-w-md mx-auto lg:mx-0">
-                  Official placement portal for Graphic Era students, faculty coordinators, and TPO. Match your resume with verified campus drives and authentic tech internships.
+                  {portalMeta.subtitle}
                 </p>
 
-                <div className="pt-2 flex flex-wrap items-center justify-center lg:justify-start gap-4 text-xs text-slate-300">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-                    <span>1-Time College Email OTP</span>
+                {portalMode === 'STUDENT' && (
+                  <div className="pt-2 flex flex-wrap items-center justify-center lg:justify-start gap-4 text-xs text-slate-300">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
+                      <span>Official @gehu.ac.in OTP</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-blue-400"></span>
+                      <span>Single Active Device Lock</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+                      <span>Batch-Filtered Verified Drives</span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-blue-400"></span>
-                    <span>Single Active Device Lock</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-amber-400"></span>
-                    <span>TPO Verified Drives</span>
-                  </div>
-                </div>
+                )}
               </div>
 
-              {/* Right Column: Institutional Auth Card (Tabs: Sign In vs Sign Up) */}
+              {/* Right Column: Clean Role-Isolated Auth Card (ZERO Test/Auto-Load Buttons!) */}
               <div className="lg:col-span-6">
                 <div className="bg-white/95 backdrop-blur-md border border-white/20 rounded-2xl p-6 sm:p-7 shadow-2xl space-y-5">
                   
-                  {/* AUTH TABS */}
-                  <div className="flex bg-slate-100 p-1 rounded-xl">
-                    <button
-                      type="button"
-                      onClick={() => { 
-                        setAuthMode('signin'); 
-                        setEmailInput(''); 
-                        setPasswordInput(''); 
-                        setLoginError(null); 
-                        setLoginSuccess(null); 
-                        setLockedSessionInfo(null); 
-                      }}
-                      className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${
-                        authMode === 'signin' 
-                          ? 'bg-white text-slate-900 shadow-xs' 
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Sign In
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { 
-                        setAuthMode('signup'); 
-                        setEmailInput(''); 
-                        setPasswordInput(''); 
-                        setSignupError(null); 
-                        setSignupStep(1); 
-                      }}
-                      className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${
-                        authMode === 'signup' 
-                          ? 'bg-white text-slate-900 shadow-xs' 
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Create Student Account
-                    </button>
-                  </div>
+                  {/* AUTH TABS: Students get Sign In / Sign Up; Faculty gets Sign In / Register; TPO gets Sign In only */}
+                  {portalMode !== 'ADMIN' ? (
+                    <div className="flex bg-slate-100 p-1 rounded-xl">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthMode('signin');
+                          setEmailInput('');
+                          setPasswordInput('');
+                          setLoginError(null);
+                          setLoginSuccess(null);
+                          setLockedSessionInfo(null);
+                        }}
+                        className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${
+                          authMode === 'signin'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Sign In
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthMode('signup');
+                          setEmailInput('');
+                          setPasswordInput('');
+                          setSignupError(null);
+                          setSignupStep(1);
+                        }}
+                        className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${
+                          authMode === 'signup'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {portalMode === 'FACULTY' ? 'Register Faculty' : 'Create Student Account'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                      <ShieldCheck className="w-5 h-5 text-emerald-700" />
+                      <span className="text-sm font-bold text-slate-900">TPO Officer Authentication</span>
+                    </div>
+                  )}
 
-                  {/* ==================================================== */}
-                  {/* TAB 1: SIGN IN FORM                                   */}
-                  {/* ==================================================== */}
+                  {/* SIGN IN FORM (Common for all 3 portals, strictly role-isolated) */}
                   {authMode === 'signin' && (
                     <div className="space-y-4">
                       <div>
-                        <h2 className="text-lg font-bold text-slate-900">Sign in to your Portal</h2>
+                        <h2 className="text-lg font-bold text-slate-900">
+                          {portalMode === 'ADMIN'
+                            ? 'Sign in to TPO Admin Desk'
+                            : portalMode === 'FACULTY'
+                            ? 'Sign in to Faculty Portal'
+                            : 'Student ERP Sign In'}
+                        </h2>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          Enter your College Email ID or Roll Number along with your password.
+                          {portalMode === 'STUDENT'
+                            ? 'Enter your College Email ID or Roll Number along with your password.'
+                            : 'Enter your official institutional email and password.'}
                         </p>
                       </div>
 
-                      {/* DEVICE LOCK ACTIVE WARNING BANNER */}
                       {lockedSessionInfo && (
                         <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 text-xs space-y-3">
                           <div className="flex items-start gap-2.5 text-amber-900 font-bold">
@@ -428,7 +499,7 @@ export default function App() {
                             <div>
                               <div className="text-sm font-extrabold text-amber-950">Active Session on Another Device!</div>
                               <p className="text-xs text-amber-800 font-normal mt-1 leading-relaxed">
-                                This student account is currently active on: <strong className="font-semibold text-slate-900">{lockedSessionInfo.active_device}</strong>. To prevent account sharing and unauthorized access, concurrent logins are locked.
+                                This account is currently active on: <strong className="font-semibold text-slate-900">{lockedSessionInfo.active_device}</strong>. Concurrent logins are blocked.
                               </p>
                             </div>
                           </div>
@@ -443,9 +514,6 @@ export default function App() {
                               <RefreshCw className="w-3.5 h-3.5" />
                               Force Logout Other Device & Sign In Here
                             </button>
-                            <span className="text-3xs text-amber-700 text-center">
-                              This will immediately revoke access on the other device and transfer your login here.
-                            </span>
                           </div>
                         </div>
                       )}
@@ -453,15 +521,16 @@ export default function App() {
                       <form onSubmit={(e) => { e.preventDefault(); handleLogin(emailInput, passwordInput); }} className="space-y-3.5">
                         <div>
                           <label className="text-xs font-semibold text-slate-700 block mb-1">
-                            College Email or Roll Number
+                            {portalMeta.emailLabel}
                           </label>
                           <div className="relative">
                             <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                             <input
                               type="text"
+                              autoComplete="off"
                               value={emailInput}
                               onChange={e => setEmailInput(e.target.value)}
-                              placeholder="e.g. 240111116 or nirbhaytripathi.240111116@gehu.ac.in"
+                              placeholder={portalMeta.emailPlaceholder}
                               className="w-full text-xs pl-9 pr-3 py-2.5 border border-slate-300 rounded-lg outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 bg-white"
                               required
                             />
@@ -476,6 +545,7 @@ export default function App() {
                             <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                             <input
                               type="password"
+                              autoComplete="new-password"
                               value={passwordInput}
                               onChange={e => setPasswordInput(e.target.value)}
                               placeholder="Enter your password..."
@@ -504,65 +574,15 @@ export default function App() {
                           disabled={loadingLogin}
                           className="w-full py-2.5 bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white font-semibold text-xs rounded-lg transition shadow-md flex items-center justify-center gap-2"
                         >
-                          {loadingLogin ? 'Authenticating...' : 'Sign In to Portal'}
+                          {loadingLogin ? 'Authenticating...' : 'Sign In'}
                           <ChevronRight className="w-4 h-4" />
                         </button>
                       </form>
-
-                      {/* Demo Quick-Fill Buttons */}
-                      <div className="pt-2 border-t border-slate-100 text-3xs text-slate-500 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-slate-600 uppercase tracking-wider">
-                            Test Credentials:
-                          </span>
-                          {(emailInput || passwordInput) && (
-                            <button
-                              type="button"
-                              onClick={() => setStaffCredentials('clear')}
-                              className="text-3xs text-rose-600 hover:text-rose-800 font-semibold underline"
-                            >
-                              Clear Fields
-                            </button>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button 
-                            type="button"
-                            onClick={() => setStaffCredentials('nirbhay')}
-                            className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded font-medium transition"
-                          >
-                            Nirbhay (Student)
-                          </button>
-                          <button 
-                            type="button"
-                            onClick={() => setStaffCredentials('rahul')}
-                            className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-medium transition"
-                          >
-                            Rahul (Student)
-                          </button>
-                          <button 
-                            type="button"
-                            onClick={() => setStaffCredentials('faculty')}
-                            className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded font-medium transition"
-                          >
-                            Faculty Coordinator
-                          </button>
-                          <button 
-                            type="button"
-                            onClick={() => setStaffCredentials('tpo')}
-                            className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded font-medium transition"
-                          >
-                            TPO Placement Cell
-                          </button>
-                        </div>
-                      </div>
                     </div>
                   )}
 
-                  {/* ==================================================== */}
-                  {/* TAB 2: SIGN UP / OTP ONBOARDING                      */}
-                  {/* ==================================================== */}
-                  {authMode === 'signup' && (
+                  {/* STUDENT OTP SIGN UP (ONLY ON STUDENT PORTAL /) */}
+                  {authMode === 'signup' && portalMode === 'STUDENT' && (
                     <div className="space-y-4">
                       {signupStep === 1 ? (
                         <>
@@ -578,9 +598,7 @@ export default function App() {
 
                           <form onSubmit={handleRequestOtp} className="space-y-3">
                             <div>
-                              <label className="text-xs font-semibold text-slate-700 block mb-1">
-                                Full Name
-                              </label>
+                              <label className="text-xs font-semibold text-slate-700 block mb-1">Full Name</label>
                               <input
                                 type="text"
                                 value={signupName}
@@ -591,33 +609,42 @@ export default function App() {
                               />
                             </div>
 
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="grid grid-cols-3 gap-2.5">
                               <div>
-                                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                                  University Roll No
-                                </label>
+                                <label className="text-xs font-semibold text-slate-700 block mb-1">Roll No</label>
                                 <input
                                   type="text"
                                   value={signupRoll}
                                   onChange={e => setSignupRoll(e.target.value)}
-                                  placeholder="e.g. 240111116"
-                                  className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg outline-none focus:border-blue-600 bg-white font-mono"
+                                  placeholder="240111116"
+                                  className="w-full text-xs px-2.5 py-2 border border-slate-300 rounded-lg outline-none focus:border-blue-600 bg-white font-mono"
                                   required
                                 />
                               </div>
                               <div>
-                                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                                  Department
-                                </label>
+                                <label className="text-xs font-semibold text-slate-700 block mb-1">Branch</label>
                                 <select
                                   value={signupDept}
                                   onChange={e => setSignupDept(e.target.value)}
-                                  className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg outline-none focus:border-blue-600 bg-white"
+                                  className="w-full text-xs px-2 py-2 border border-slate-300 rounded-lg outline-none focus:border-blue-600 bg-white"
                                 >
                                   <option value="CSE">CSE</option>
                                   <option value="IT">IT</option>
                                   <option value="ECE">ECE</option>
                                   <option value="MECH">MECH</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="text-xs font-semibold text-slate-700 block mb-1">Passout Year</label>
+                                <select
+                                  value={signupBatch}
+                                  onChange={e => setSignupBatch(e.target.value)}
+                                  className="w-full text-xs px-2 py-2 border border-slate-300 rounded-lg outline-none focus:border-blue-600 bg-white"
+                                >
+                                  <option value="2026">2026</option>
+                                  <option value="2027">2027</option>
+                                  <option value="2028">2028</option>
+                                  <option value="2029">2029</option>
                                 </select>
                               </div>
                             </div>
@@ -630,19 +657,14 @@ export default function App() {
                                 type="email"
                                 value={signupEmail}
                                 onChange={e => setSignupEmail(e.target.value)}
-                                placeholder="e.g. nirbhaytripathi.240111116@gehu.ac.in"
+                                placeholder="e.g. name.240111116@gehu.ac.in"
                                 className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg outline-none focus:border-blue-600 bg-white"
                                 required
                               />
-                              <span className="text-3xs text-slate-400 mt-1 block">
-                                An OTP will be dispatched to this college inbox to prove ownership.
-                              </span>
                             </div>
 
                             <div>
-                              <label className="text-xs font-semibold text-slate-700 block mb-1">
-                                Choose Account Password
-                              </label>
+                              <label className="text-xs font-semibold text-slate-700 block mb-1">Choose Account Password</label>
                               <input
                                 type="password"
                                 value={signupPassword}
@@ -670,7 +692,6 @@ export default function App() {
                           </form>
                         </>
                       ) : (
-                        /* STEP 2: ENTER OTP */
                         <>
                           <div>
                             <button
@@ -689,32 +710,19 @@ export default function App() {
                             </p>
                           </div>
 
-                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-600 flex items-start gap-2">
-                            <Mail className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                            <span>Please check your college email inbox and spam/junk folder for the verification email.</span>
-                          </div>
-
                           <form onSubmit={handleVerifyOtpAndRegister} className="space-y-4">
-                            <div>
-                              <label className="text-xs font-semibold text-slate-700 block mb-1">
-                                6-Digit Verification Code (OTP)
-                              </label>
-                              <div className="relative">
-                                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
-                                <input
-                                  type="text"
-                                  maxLength={6}
-                                  value={signupOtp}
-                                  onChange={e => setSignupOtp(e.target.value.replace(/\D/g, ''))}
-                                  placeholder="e.g. 123456"
-                                  className="w-full text-base font-bold tracking-widest pl-10 pr-3 py-2.5 border border-slate-300 rounded-lg outline-none focus:border-emerald-600 bg-white font-mono text-center"
-                                  required
-                                  autoFocus
-                                />
-                              </div>
-                              <span className="text-3xs text-slate-400 mt-1 block">
-                                This OTP is required only once. After activation, you will log in directly with your password.
-                              </span>
+                            <div className="relative">
+                              <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
+                              <input
+                                type="text"
+                                maxLength={6}
+                                value={signupOtp}
+                                onChange={e => setSignupOtp(e.target.value.replace(/\D/g, ''))}
+                                placeholder="e.g. 123456"
+                                className="w-full text-base font-bold tracking-widest pl-10 pr-3 py-2.5 border border-slate-300 rounded-lg outline-none focus:border-emerald-600 bg-white font-mono text-center"
+                                required
+                                autoFocus
+                              />
                             </div>
 
                             {signupError && (
@@ -737,15 +745,32 @@ export default function App() {
                     </div>
                   )}
 
+                  {/* FACULTY REGISTRATION (ONLY ON /faculty) */}
+                  {authMode === 'signup' && portalMode === 'FACULTY' && (
+                    <form onSubmit={handleRegisterFaculty} className="space-y-3">
+                      <h2 className="text-lg font-bold text-slate-900">Faculty Coordinator Registration</h2>
+                      <input type="text" value={facRegName} onChange={e => setFacRegName(e.target.value)} placeholder="Full Name (e.g. Prof. Amit Verma)" className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg bg-white" required />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input type="text" value={facRegEmpCode} onChange={e => setFacRegEmpCode(e.target.value)} placeholder="Employee Code" className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg bg-white" required />
+                        <select value={facRegDept} onChange={e => setFacRegDept(e.target.value)} className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                          <option value="CSE">CSE</option><option value="IT">IT</option><option value="ECE">ECE</option><option value="MECH">MECH</option>
+                        </select>
+                      </div>
+                      <input type="email" value={facRegEmail} onChange={e => setFacRegEmail(e.target.value)} placeholder="Official Faculty Email (@gehu.ac.in)" className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg bg-white" required />
+                      <input type="password" value={facRegPassword} onChange={e => setFacRegPassword(e.target.value)} placeholder="Password" className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg bg-white" required />
+                      <input type="password" value={facRegSecret} onChange={e => setFacRegSecret(e.target.value)} placeholder="Department Faculty Secret Code" className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg bg-white" required />
+                      {signupError && <div className="text-xs text-rose-700 bg-rose-50 p-2.5 rounded-lg border border-rose-200">{signupError}</div>}
+                      <button type="submit" disabled={loadingSignup} className="w-full py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs rounded-lg transition">
+                        {loadingSignup ? 'Registering...' : 'Create Faculty Account'}
+                      </button>
+                    </form>
+                  )}
+
                 </div>
               </div>
-
             </div>
           </div>
         ) : (
-          /* ============================================================== */
-          /* LOGGED IN USER WORKSPACE                                      */
-          /* ============================================================== */
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full">
             {user.user_type === 'STUDENT' && <StudentPortal user={user} token={token} />}
             {user.user_type === 'FACULTY' && <FacultyPortal user={user} token={token} />}
@@ -764,7 +789,7 @@ export default function App() {
             Training & Placement Cell (TPO) • Department of Computer Science & Engineering
           </p>
           <p className="text-3xs text-slate-400 pt-1">
-            © 2026 Graphic Era Hill University. All placement and internship circulars are authenticated by TPO.
+            © 2026 Graphic Era Hill University.
           </p>
         </div>
       </footer>

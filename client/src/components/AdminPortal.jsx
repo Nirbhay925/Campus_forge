@@ -26,7 +26,6 @@ export default function AdminPortal({ user, token }) {
 
   // Multi-Source Extraction Hub state
   const [selectedSources, setSelectedSources] = useState([
-    'KRISHAN_KUMAR_LINKEDIN',
     'MAANG_CAREERS',
     'UNSTOP',
     'LINKEDIN_PUBLIC'
@@ -756,28 +755,84 @@ export default function AdminPortal({ user, token }) {
             </div>
           </div>
 
-          {/* Extraction Telemetry */}
+          {/* Live Playwright & API Extraction Telemetry + Extracted Jobs List */}
           {extractionResult && (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs space-y-2">
-              <div className="font-bold text-emerald-900 flex items-center gap-1.5 text-sm">
-                <Check className="w-4 h-4 text-emerald-600" />
-                Multi-Source Extraction Complete!
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="font-bold text-emerald-900 flex items-center gap-1.5 text-sm">
+                  <Check className="w-4 h-4 text-emerald-600" />
+                  Live Playwright Extraction Complete!
+                </div>
+                <span className="text-3xs px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-800 font-semibold">
+                  Engine: {extractionResult.engine || 'Playwright Headless Browser + Live APIs'}
+                </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-emerald-800 pt-1">
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-emerald-800">
                 <div><strong>Batch Filter:</strong> {extractionResult.targetBatch}</div>
                 <div><strong>Keyword:</strong> {extractionResult.filterKeyword}</div>
                 <div><strong>New Added:</strong> {extractionResult.newAdded}</div>
                 <div><strong>Duplicates Skipped:</strong> {extractionResult.skippedDuplicates}</div>
               </div>
-              {extractionResult.sourceBreakdown && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {Object.entries(extractionResult.sourceBreakdown).map(([src, cnt]) => (
-                    <span key={src} className="text-3xs px-2 py-0.5 rounded bg-white border border-emerald-200 text-emerald-800 font-semibold">
-                      {src}: {cnt} matched
-                    </span>
+
+              {extractionResult.sourceDiagnostics && (
+                <div className="space-y-1.5 pt-1">
+                  {Object.entries(extractionResult.sourceDiagnostics).map(([src, diag]) => (
+                    <div key={src} className="bg-white border border-emerald-200 rounded-lg px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-3xs">
+                      <div>
+                        <strong className="text-slate-900">{src}</strong>
+                        <span className="ml-2 text-slate-600">{diag.note}</span>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded font-bold shrink-0 ${
+                        diag.status === 'AUTHWALL_NEEDS_PASTE' ? 'bg-amber-100 text-amber-800' :
+                        diag.status === 'ERROR' || diag.status === 'NO_BROWSER' ? 'bg-rose-100 text-rose-800' :
+                        'bg-emerald-100 text-emerald-800'
+                      }`}>
+                        {diag.status} ({diag.matched} matched)
+                      </span>
+                    </div>
                   ))}
                 </div>
               )}
+
+              {extractionResult.details && extractionResult.details.length > 0 && (
+                <div className="bg-white border border-emerald-200 rounded-xl overflow-hidden">
+                  <div className="bg-emerald-100/70 px-3 py-2 text-3xs font-bold text-emerald-950 uppercase tracking-wider">
+                    Live Extracted Opportunities ({extractionResult.details.length})
+                  </div>
+                  <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+                    {extractionResult.details.map((item, idx) => (
+                      <div key={idx} className="px-3 py-2 flex items-center justify-between gap-3 text-xs hover:bg-slate-50">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 truncate">{item.title}</div>
+                          <div className="text-3xs text-slate-500">
+                            {item.company} • {item.source} • Batch: {item.eligible_batches || 'ALL'}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className={`text-3xs px-2 py-0.5 rounded font-bold ${
+                            item.status === 'INGESTED' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            {item.status === 'INGESTED' ? 'NEW' : 'DUPLICATE'}
+                          </span>
+                          {item.apply_url && (
+                            <a
+                              href={item.apply_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-blue-600 hover:text-blue-800"
+                              title="Open official job link"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <p className="text-xs text-emerald-700 pt-1">
                 {extractionResult.autoApproved
                   ? 'All newly extracted opportunities have been published directly to the Active Listed Drives tab.'
