@@ -487,7 +487,7 @@ export default function StudentPortal({ user, token }) {
           <div className="flex flex-wrap items-center gap-3">
             {/* PASSOUT / GRADUATION YEAR SELECTOR */}
             <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl px-3.5 py-2 text-center min-w-[140px]">
-              <span className="text-3xs text-indigo-700 uppercase tracking-wider block font-bold flex items-center justify-center gap-1 mb-0.5">
+              <span className="text-3xs text-indigo-700 uppercase tracking-wider font-bold flex items-center justify-center gap-1 mb-0.5">
                 <GraduationCap className="w-3 h-3" /> Passout Batch
               </span>
               <select
@@ -593,7 +593,7 @@ export default function StudentPortal({ user, token }) {
         {/* 2. RESUME UPLOAD & SKILLS EXTRACTION */}
         <div className="mt-6 pt-5 border-t border-slate-100 grid grid-cols-1 md:grid-cols-12 gap-5">
           <div className="md:col-span-5">
-            <label className="text-xs font-bold text-slate-700 block mb-1.5 flex items-center gap-1.5">
+            <label className="text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
               <FileText className="w-4 h-4 text-blue-600" />
               Upload Resume (.PDF)
             </label>
@@ -659,19 +659,18 @@ export default function StudentPortal({ user, token }) {
                       }`}
                     >
                       {s.skill_name}
-                      {isDefaultSkill ? (
-                        <span className="text-3xs px-1 py-0.2 bg-blue-200 text-blue-800 rounded font-bold uppercase tracking-wider" title="Mandatory Default Skill">
+                      {isDefaultSkill && (
+                        <span className="text-3xs px-1 py-0.2 bg-blue-200 text-blue-800 rounded font-bold uppercase tracking-wider" title="Default Foundation Skill (Removable)">
                           Default
                         </span>
-                      ) : (
-                        <button 
-                          onClick={() => handleRemoveSkill(s.id)}
-                          className="text-slate-400 hover:text-rose-600 font-bold ml-0.5 text-sm"
-                          title="Remove skill"
-                        >
-                          ×
-                        </button>
                       )}
+                      <button 
+                        onClick={() => handleRemoveSkill(s.id)}
+                        className="text-slate-400 hover:text-rose-600 font-bold ml-0.5 text-sm leading-none"
+                        title={`Remove ${s.skill_name}`}
+                      >
+                        ×
+                      </button>
                     </span>
                   );
                 })}

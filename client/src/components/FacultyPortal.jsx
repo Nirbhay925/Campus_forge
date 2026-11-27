@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Send, Sparkles, AlertCircle, CheckCircle, Clock, Eye, 
-  Layers, Check, ExternalLink, RefreshCw, FileText
+import {
+  Send, CheckCircle, Check, RefreshCw, FileText
 } from 'lucide-react';
 
 export default function FacultyPortal({ user, token }) {

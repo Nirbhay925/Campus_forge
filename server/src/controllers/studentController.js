@@ -8,32 +8,6 @@ const {
 } = require('../services/resumeParser');
 const { reapExpiredInternships } = require('../services/osScheduler');
 
-// Mandatory default foundation skills for all Graphic Era students
-const DEFAULT_SKILLS = ['C', 'C++', 'Python'];
-
-/**
- * Helper: Ensures default skills (C, C++, Python) exist in master skills table
- * and are assigned to the student.
- */
-async function ensureDefaultSkills(conn, studentUserId) {
-    for (const skillName of DEFAULT_SKILLS) {
-        let [rows] = await conn.query('SELECT id FROM skills WHERE skill_name = ?', [skillName]);
-        let skillId;
-        if (rows.length === 0) {
-            const [ins] = await conn.query('INSERT INTO skills (skill_name, category) VALUES (?, ?)', [skillName, 'TECHNICAL']);
-            skillId = ins.insertId;
-        } else {
-            skillId = rows[0].id;
-        }
-        await conn.query(
-            `INSERT INTO student_skills (student_id, skill_id, proficiency_level, extracted_from_resume)
-             VALUES (?, ?, 'INTERMEDIATE', FALSE)
-             ON DUPLICATE KEY UPDATE student_id = student_id`,
-            [studentUserId, skillId]
-        );
-    }
-}
-
 /**
  * Helper: Checks whether student's resume PDF exists on disk.
  */
@@ -112,10 +86,7 @@ async function uploadAndParseResume(req, res) {
             cgpaAutoFilled = true;
         }
 
-        // 3. Ensure default foundation skills (C, C++, Python) are guaranteed
-        await ensureDefaultSkills(connection, studentUserId);
-
-        // 4. Insert matched skills extracted from resume into `student_skills`
+        // 3. Insert matched skills extracted from resume into `student_skills`
         if (extractedSkills.length > 0) {
             for (const skill of extractedSkills) {
                 await connection.query(
@@ -171,9 +142,6 @@ async function uploadAndParseResume(req, res) {
 async function getStudentSkills(req, res) {
     try {
         const studentUserId = req.user.id;
-
-        // Ensure default skills (C, C++, Python) are guaranteed for every student
-        await ensureDefaultSkills(pool, studentUserId);
 
         const [skills] = await pool.query(
             `SELECT s.id, s.skill_name, s.category, ss.proficiency_level, ss.extracted_from_resume
@@ -267,15 +235,6 @@ async function removeSkill(req, res) {
     }
 
     try {
-        // Prevent deletion of mandatory default foundation skills
-        const [skillRow] = await pool.query('SELECT skill_name FROM skills WHERE id = ?', [skillId]);
-        if (skillRow.length > 0 && DEFAULT_SKILLS.includes(skillRow[0].skill_name)) {
-            return res.status(400).json({
-                success: false,
-                message: `"${skillRow[0].skill_name}" is a mandatory foundation skill (C, C++, Python) for all Graphic Era students and cannot be removed.`
-            });
-        }
-
         const [result] = await pool.query(
             'DELETE FROM student_skills WHERE student_id = ? AND skill_id = ?',
             [studentUserId, skillId]

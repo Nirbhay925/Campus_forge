@@ -43,7 +43,6 @@ export default function App() {
   const [signupOtp, setSignupOtp] = useState('');
   const [loadingSignup, setLoadingSignup] = useState(false);
   const [signupError, setSignupError] = useState(null);
-  const [signupSuccess, setSignupSuccess] = useState(null);
 
   // Optional Faculty Registration state (visible ONLY on /faculty)
   const [facRegName, setFacRegName] = useState('');

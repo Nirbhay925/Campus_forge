@@ -4,7 +4,6 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { pool } = require('../config/db');
-const { validateStudentRegistration, validateFacultyRegistration } = require('../utils/validation');
 const { generateAndSaveOTP, verifyOTP } = require('../services/otpService');
 
 /**

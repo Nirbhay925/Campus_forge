@@ -666,7 +666,7 @@ export default function AdminPortal({ user, token }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-3xs text-slate-600 block mb-1 font-bold uppercase flex items-center gap-1">
+                  <label className="text-3xs text-slate-600 mb-1 font-bold uppercase flex items-center gap-1">
                     <GraduationCap className="w-3.5 h-3.5 text-indigo-600" />
                     Passout / Batch Year
                   </label>
@@ -684,7 +684,7 @@ export default function AdminPortal({ user, token }) {
                 </div>
 
                 <div>
-                  <label className="text-3xs text-slate-600 block mb-1 font-bold uppercase flex items-center gap-1">
+                  <label className="text-3xs text-slate-600 mb-1 font-bold uppercase flex items-center gap-1">
                     <Filter className="w-3.5 h-3.5 text-sky-600" />
                     Keyword / Year (Optional)
                   </label>
