@@ -5,6 +5,8 @@ const fs = require('fs');
 require('dotenv').config({ path: path.join(__dirname, '../.env') });
 
 const { pool, testConnection } = require('./config/db');
+const { ensureV2Schema } = require('./database/migration_v2_batches_cgpa_os');
+const { startSchedulerWorker } = require('./workers/schedulerWorker');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -86,7 +88,11 @@ app.listen(PORT, async () => {
     console.log(`  Web Application: http://localhost:${PORT}`);
     console.log(`  Health Check: http://localhost:${PORT}/api/health`);
     console.log('===============================================================');
-    await testConnection();
+    const connected = await testConnection();
+    if (connected) {
+        await ensureV2Schema();
+        startSchedulerWorker();
+    }
 });
 
 module.exports = app;

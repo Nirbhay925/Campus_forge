@@ -7,7 +7,10 @@ const {
     addSkillManually,
     removeSkill,
     getPersonalizedFeed,
-    applyToInternship
+    applyToInternship,
+    getResumeFile,
+    updateCGPA,
+    updateBatchYear
 } = require('../controllers/studentController');
 
 const { authenticateToken, authorizeRoles } = require('../middleware/auth');
@@ -28,6 +31,30 @@ router.post(
     authorizeRoles('STUDENT'),
     uploadResumeMiddleware.single('resume'),
     uploadAndParseResume
+);
+
+// 1B. View / Stream Uploaded PDF Resume
+router.get(
+    '/resume/file',
+    authenticateToken,
+    authorizeRoles('STUDENT', 'FACULTY', 'ADMIN'),
+    getResumeFile
+);
+
+// 1C. Update Academic CGPA (Confirmed by Student)
+router.put(
+    '/cgpa',
+    authenticateToken,
+    authorizeRoles('STUDENT'),
+    updateCGPA
+);
+
+// 1D. Update Graduation / Passout Batch Year (e.g. 2027, 2028)
+router.put(
+    '/batch-year',
+    authenticateToken,
+    authorizeRoles('STUDENT'),
+    updateBatchYear
 );
 
 // 2. Get list of skills associated with the logged-in student

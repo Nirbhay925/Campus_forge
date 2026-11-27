@@ -186,6 +186,14 @@ function parseSingleOpportunity(textSnippet, targetUrl) {
     }
     let eligible_branches = branches.length > 0 ? branches.join(',') : 'CSE,IT,ECE';
 
+    // 4B. Eligible Passout / Graduation Batches (2025..2030)
+    const batchMatches = cleanText.match(/\b(202[5-9]|2030)\b/g);
+    let eligible_batches = 'ALL';
+    if (batchMatches && batchMatches.length > 0) {
+        const uniqueYears = Array.from(new Set(batchMatches)).sort();
+        eligible_batches = uniqueYears.join(',');
+    }
+
     // 5. Work Mode & Location
     let work_mode = 'ON_SITE';
     if (/\bremote\b|\bwork from home\b|\bwfh\b|\bvirtual\b/i.test(cleanText) || apply_url.toLowerCase().includes('remote')) {
@@ -326,6 +334,7 @@ function parseSingleOpportunity(textSnippet, targetUrl) {
         stipend_amount,
         min_cgpa,
         eligible_branches,
+        eligible_batches,
         work_mode,
         location,
         apply_url,

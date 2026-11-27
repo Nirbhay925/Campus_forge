@@ -84,6 +84,10 @@ export default function App() {
         localStorage.setItem('cf_token', data.token);
         localStorage.setItem('cf_user', JSON.stringify(data.user));
         setLoginSuccess(data.message || 'Login successful!');
+        // Clear login inputs upon successful sign-in so credentials don't linger
+        setEmailInput('');
+        setPasswordInput('');
+        setLoginError(null);
       } else {
         setLoginError(data.message || 'Invalid credentials.');
       }
@@ -199,6 +203,11 @@ export default function App() {
       localStorage.removeItem('cf_user');
       setLockedSessionInfo(null);
       setAuthMode('signin');
+      // Completely clear inputs and errors upon logout
+      setEmailInput('');
+      setPasswordInput('');
+      setLoginError(null);
+      setLoginSuccess(null);
     }
   };
 
@@ -206,15 +215,23 @@ export default function App() {
   const setStaffCredentials = (type) => {
     setAuthMode('signin');
     setLockedSessionInfo(null);
-    if (type === 'faculty') {
-      setEmailInput('faculty@gehu.ac.in');
+    setLoginError(null);
+    setLoginSuccess(null);
+    if (type === 'nirbhay') {
+      setEmailInput('nirbhaytripathi.240111116@gehu.ac.in');
+      setPasswordInput('Nirbhay@123');
+    } else if (type === 'rahul') {
+      setEmailInput('rahul.rawat@gehu.ac.in');
+      setPasswordInput('Password@123');
+    } else if (type === 'faculty') {
+      setEmailInput('prof.verma@gehu.ac.in');
       setPasswordInput('Faculty@123');
     } else if (type === 'tpo') {
       setEmailInput('tpo@gehu.ac.in');
       setPasswordInput('Admin@123');
-    } else if (type === 'nirbhay') {
-      setEmailInput('nirbhaytripathi.240111116@gehu.ac.in');
-      setPasswordInput('Nirbhay@123');
+    } else if (type === 'clear') {
+      setEmailInput('');
+      setPasswordInput('');
     }
   };
 
@@ -356,7 +373,14 @@ export default function App() {
                   <div className="flex bg-slate-100 p-1 rounded-xl">
                     <button
                       type="button"
-                      onClick={() => { setAuthMode('signin'); setLoginError(null); setLockedSessionInfo(null); }}
+                      onClick={() => { 
+                        setAuthMode('signin'); 
+                        setEmailInput(''); 
+                        setPasswordInput(''); 
+                        setLoginError(null); 
+                        setLoginSuccess(null); 
+                        setLockedSessionInfo(null); 
+                      }}
                       className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${
                         authMode === 'signin' 
                           ? 'bg-white text-slate-900 shadow-xs' 
@@ -367,7 +391,13 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setAuthMode('signup'); setSignupError(null); setSignupStep(1); }}
+                      onClick={() => { 
+                        setAuthMode('signup'); 
+                        setEmailInput(''); 
+                        setPasswordInput(''); 
+                        setSignupError(null); 
+                        setSignupStep(1); 
+                      }}
                       className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${
                         authMode === 'signup' 
                           ? 'bg-white text-slate-900 shadow-xs' 
@@ -481,28 +511,46 @@ export default function App() {
 
                       {/* Demo Quick-Fill Buttons */}
                       <div className="pt-2 border-t border-slate-100 text-3xs text-slate-500 space-y-1">
-                        <span className="font-semibold text-slate-600 uppercase block tracking-wider">
-                          Test Credentials:
-                        </span>
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-slate-600 uppercase tracking-wider">
+                            Test Credentials:
+                          </span>
+                          {(emailInput || passwordInput) && (
+                            <button
+                              type="button"
+                              onClick={() => setStaffCredentials('clear')}
+                              className="text-3xs text-rose-600 hover:text-rose-800 font-semibold underline"
+                            >
+                              Clear Fields
+                            </button>
+                          )}
+                        </div>
                         <div className="flex flex-wrap gap-2">
                           <button 
                             type="button"
                             onClick={() => setStaffCredentials('nirbhay')}
-                            className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-medium transition"
+                            className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded font-medium transition"
                           >
                             Nirbhay (Student)
                           </button>
                           <button 
                             type="button"
-                            onClick={() => setStaffCredentials('faculty')}
+                            onClick={() => setStaffCredentials('rahul')}
                             className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-medium transition"
+                          >
+                            Rahul (Student)
+                          </button>
+                          <button 
+                            type="button"
+                            onClick={() => setStaffCredentials('faculty')}
+                            className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded font-medium transition"
                           >
                             Faculty Coordinator
                           </button>
                           <button 
                             type="button"
                             onClick={() => setStaffCredentials('tpo')}
-                            className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-medium transition"
+                            className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded font-medium transition"
                           >
                             TPO Placement Cell
                           </button>

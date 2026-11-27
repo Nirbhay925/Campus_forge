@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS students (
     user_id INT PRIMARY KEY,
     roll_number VARCHAR(50) NOT NULL UNIQUE,
     department VARCHAR(50) NOT NULL,
-    cgpa DECIMAL(4,2) NOT NULL DEFAULT 0.00,
+    cgpa DECIMAL(4,2) NULL DEFAULT NULL,
     batch_year INT NOT NULL,
     current_semester TINYINT NOT NULL DEFAULT 1,
     resume_url VARCHAR(255) NULL,
@@ -132,11 +132,12 @@ CREATE TABLE IF NOT EXISTS internships (
     stipend_amount VARCHAR(100) DEFAULT 'Unspecified',
     min_cgpa DECIMAL(4,2) NOT NULL DEFAULT 0.00,
     eligible_branches VARCHAR(255) NOT NULL DEFAULT 'ALL',
+    eligible_batches VARCHAR(100) NOT NULL DEFAULT 'ALL',
     apply_url TEXT NOT NULL,
     description TEXT NOT NULL,
     source ENUM('FACULTY_WHATSAPP', 'UNSTOP', 'LINKEDIN_PUBLIC', 'MAANG_FEED') NOT NULL,
     posted_by_faculty_id INT NULL,
-    verification_status ENUM('PENDING', 'VERIFIED', 'REJECTED') DEFAULT 'PENDING',
+    verification_status ENUM('PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED') DEFAULT 'PENDING',
     verified_by_admin_id INT NULL,
     deadline DATETIME NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -144,6 +145,7 @@ CREATE TABLE IF NOT EXISTS internships (
     FOREIGN KEY (verified_by_admin_id) REFERENCES admins(user_id) ON DELETE SET NULL,
     INDEX idx_internship_status (verification_status),
     INDEX idx_internship_cgpa (min_cgpa),
+    INDEX idx_internship_batches (eligible_batches),
     INDEX idx_internship_deadline (deadline)
 ) ENGINE=InnoDB;
 
@@ -203,7 +205,7 @@ CREATE TABLE IF NOT EXISTS applications_tracker (
 CREATE TABLE IF NOT EXISTS scheduler_audit_logs (
     id INT AUTO_INCREMENT PRIMARY KEY,
     internship_id INT NOT NULL,
-    action_type ENUM('QUANTUM_EXPIRE_DEMOTE', 'AGING_PROMOTION', 'STARVATION_RESCUE', 'PRIORITY_BOOST_CYCLE') NOT NULL,
+    action_type ENUM('QUANTUM_EXPIRE_DEMOTE', 'AGING_PROMOTION', 'STARVATION_RESCUE', 'PRIORITY_BOOST_CYCLE', 'TTL_EXPIRED_TERMINATE') NOT NULL,
     old_queue TINYINT NOT NULL,
     new_queue TINYINT NOT NULL,
     aging_score_applied DECIMAL(6,2) NOT NULL,

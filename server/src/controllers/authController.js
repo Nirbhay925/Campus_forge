@@ -1,6 +1,8 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { pool } = require('../config/db');
 const { validateStudentRegistration, validateFacultyRegistration } = require('../utils/validation');
 const { generateAndSaveOTP, verifyOTP } = require('../services/otpService');
@@ -153,19 +155,19 @@ async function verifyAndRegisterStudent(req, res) {
 
         await connection.query(
             `INSERT INTO students (user_id, roll_number, department, cgpa, batch_year, current_semester)
-             VALUES (?, ?, ?, 8.50, ?, ?)`,
+             VALUES (?, ?, ?, NULL, ?, ?)`,
             [newUserId, cleanRollNo, dept, batch, sem]
         );
 
-        // 5. Seed baseline skills
-        const baseSkills = ['React', 'Node.js', 'Python', 'SQL', 'C++', 'Git'];
+        // 5. Seed mandatory default foundation skills (C, C++, Python)
+        const baseSkills = ['C', 'C++', 'Python'];
         for (const sk of baseSkills) {
             let [sRows] = await connection.query('SELECT id FROM skills WHERE skill_name = ?', [sk]);
             if (sRows.length > 0) {
                 await connection.query(
-                    `INSERT INTO student_skills (student_id, skill_id, proficiency_level) 
-                     VALUES (?, ?, 'ADVANCED') 
-                     ON DUPLICATE KEY UPDATE proficiency_level = VALUES(proficiency_level)`,
+                    `INSERT INTO student_skills (student_id, skill_id, proficiency_level, extracted_from_resume) 
+                     VALUES (?, ?, 'INTERMEDIATE', FALSE) 
+                     ON DUPLICATE KEY UPDATE student_id = student_id`,
                     [newUserId, sRows[0].id]
                 );
             }
@@ -190,7 +192,7 @@ async function verifyAndRegisterStudent(req, res) {
                 ...newUser,
                 roll_number: cleanRollNo,
                 department: dept,
-                cgpa: 8.50,
+                cgpa: null,
                 batch_year: batch
             }
         });
@@ -305,7 +307,12 @@ async function login(req, res) {
                 'SELECT roll_number, department, cgpa, batch_year, current_semester, resume_url FROM students WHERE user_id = ?',
                 [user.id]
             );
-            if (studentRows.length > 0) roleDetails = studentRows[0];
+            if (studentRows.length > 0) {
+                roleDetails = studentRows[0];
+                const resumePath = path.join(__dirname, '../../uploads/resumes', `resume_${user.id}.pdf`);
+                roleDetails.resume_url = fs.existsSync(resumePath) ? '/api/students/resume/file' : null;
+                roleDetails.cgpa = roleDetails.cgpa !== null && roleDetails.cgpa !== undefined ? parseFloat(roleDetails.cgpa) : null;
+            }
 
             const [skills] = await pool.query(
                 `SELECT s.id, s.skill_name, s.category, ss.proficiency_level 
@@ -411,7 +418,12 @@ async function getMe(req, res) {
                 'SELECT roll_number, department, cgpa, batch_year, current_semester, resume_url FROM students WHERE user_id = ?',
                 [user.id]
             );
-            if (studentRows.length > 0) roleDetails = studentRows[0];
+            if (studentRows.length > 0) {
+                roleDetails = studentRows[0];
+                const resumePath = path.join(__dirname, '../../uploads/resumes', `resume_${user.id}.pdf`);
+                roleDetails.resume_url = fs.existsSync(resumePath) ? '/api/students/resume/file' : null;
+                roleDetails.cgpa = roleDetails.cgpa !== null && roleDetails.cgpa !== undefined ? parseFloat(roleDetails.cgpa) : null;
+            }
 
             const [skills] = await pool.query(
                 `SELECT s.id, s.skill_name, s.category, ss.proficiency_level 

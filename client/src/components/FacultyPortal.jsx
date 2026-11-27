@@ -197,8 +197,8 @@ export default function FacultyPortal({ user, token }) {
                   <div className="pt-2 border-t border-slate-200 grid grid-cols-2 gap-1 text-3xs text-slate-600">
                     <div><strong>Min Cutoff:</strong> {opp.min_cgpa || '0.0 (Open)'}</div>
                     <div><strong>Branches:</strong> {opp.eligible_branches}</div>
+                    <div><strong>Passout Batch:</strong> {opp.eligible_batches || 'ALL'}</div>
                     <div><strong>Stipend:</strong> {opp.stipend_amount}</div>
-                    <div><strong>Deadline:</strong> 14 Days</div>
                   </div>
 
                   <div className="flex flex-wrap gap-1 pt-1">
@@ -269,7 +269,7 @@ export default function FacultyPortal({ user, token }) {
                     </td>
                     <td className="px-4 py-3 text-slate-600">
                       <div>Min {Number(drive.min_cgpa).toFixed(1)} CGPA</div>
-                      <div className="text-3xs text-slate-400">{drive.eligible_branches}</div>
+                      <div className="text-3xs text-slate-400">{drive.eligible_branches} • Batch: {drive.eligible_batches || 'ALL'}</div>
                     </td>
                     <td className="px-4 py-3">
                       <span className={`px-2.5 py-0.5 rounded-full text-3xs font-bold border ${drive.verification_status === 'VERIFIED' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : drive.verification_status === 'REJECTED' ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>

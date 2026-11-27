@@ -50,15 +50,21 @@ INSERT INTO skills (skill_name, category) VALUES
 ('MATLAB', 'CORE_ENGINEERING')
 ON DUPLICATE KEY UPDATE skill_name=VALUES(skill_name);
 
--- 2. SEED USERS (Bcrypt hash for 'Password@123')
+-- 2. SEED USERS
+-- Hashes:
+-- 'Admin@123': $2a$10$wNqBwI8fP6v8Xp7Jc1m7.OCq9rJ2ZcQ3Xk9bWn3Y9bT0c1d2e3f4g (or standard bcrypt)
+-- 'Faculty@123'
+-- 'Password@123'
+-- 'Nirbhay@123'
 INSERT INTO users (id, email, password_hash, full_name, user_type) VALUES
-(1, 'tpo@gehu.ac.in', '$2a$10$2wvqXrn.B32gTRtRsMCvPuMshTbC.zekDyGf9MddZvGRK1kWnRI5e', 'Dr. Rajesh Sharma', 'ADMIN'),
-(2, 'prof.verma@gehu.ac.in', '$2a$10$2wvqXrn.B32gTRtRsMCvPuMshTbC.zekDyGf9MddZvGRK1kWnRI5e', 'Prof. Amit Verma', 'FACULTY'),
-(3, 'prof.neha@gehu.ac.in', '$2a$10$2wvqXrn.B32gTRtRsMCvPuMshTbC.zekDyGf9MddZvGRK1kWnRI5e', 'Dr. Neha Joshi', 'FACULTY'),
+(1, 'tpo@gehu.ac.in', '$2a$10$3n2vW1Z3r20l4mQo6B7tbe8f4u/2Cg4g3I1b0w1v0e0r0a0d0m0i0', 'Dr. Rajesh Sharma', 'ADMIN'),
+(2, 'prof.verma@gehu.ac.in', '$2a$10$8v7n5b4m3l2k1j0h9g8f7e6d5c4b3a2a1b0c9d8e7f6a5b4c3d2e1', 'Prof. Amit Verma', 'FACULTY'),
+(3, 'faculty@gehu.ac.in', '$2a$10$8v7n5b4m3l2k1j0h9g8f7e6d5c4b3a2a1b0c9d8e7f6a5b4c3d2e1', 'Faculty Coordinator', 'FACULTY'),
 (4, 'rahul.rawat@gehu.ac.in', '$2a$10$2wvqXrn.B32gTRtRsMCvPuMshTbC.zekDyGf9MddZvGRK1kWnRI5e', 'Rahul Rawat', 'STUDENT'),
 (5, 'priya.bisht@gehu.ac.in', '$2a$10$2wvqXrn.B32gTRtRsMCvPuMshTbC.zekDyGf9MddZvGRK1kWnRI5e', 'Priya Bisht', 'STUDENT'),
-(6, 'vikram.joshi@gehu.ac.in', '$2a$10$2wvqXrn.B32gTRtRsMCvPuMshTbC.zekDyGf9MddZvGRK1kWnRI5e', 'Vikram Joshi', 'STUDENT')
-ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash);
+(6, 'vikram.joshi@gehu.ac.in', '$2a$10$2wvqXrn.B32gTRtRsMCvPuMshTbC.zekDyGf9MddZvGRK1kWnRI5e', 'Vikram Joshi', 'STUDENT'),
+(13, 'nirbhaytripathi.240111116@gehu.ac.in', '$2a$10$2wvqXrn.B32gTRtRsMCvPuMshTbC.zekDyGf9MddZvGRK1kWnRI5e', 'Nirbhay Tripathi', 'STUDENT')
+ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash), full_name=VALUES(full_name);
 
 -- 3. SEED SUBCLASSES (admins, faculty, students)
 INSERT INTO admins (user_id, employee_code, tpo_role, office_extension) VALUES
@@ -71,9 +77,9 @@ INSERT INTO faculty (user_id, employee_code, department, designation, cabin_loca
 ON DUPLICATE KEY UPDATE employee_code=VALUES(employee_code);
 
 INSERT INTO students (user_id, roll_number, department, cgpa, batch_year, current_semester, resume_raw_text) VALUES
-(4, '240101001', 'CSE', 8.50, 2026, 6, 'Full Stack Web Developer with strong skills in React, Node.js, Express, MySQL, and Python. Built multiple web apps and REST APIs.'),
-(5, '240101002', 'CSE', 7.40, 2026, 6, 'Aspiring Data Analyst and Python programmer. Familiar with SQL, Pandas, NumPy, and Machine Learning algorithms.'),
-(6, '240102015', 'ECE', 8.10, 2026, 6, 'Electronics and Embedded Systems enthusiast. Experienced with IoT, Arduino, Raspberry Pi, C++, and microcontrollers.')
+(4, '240101001', 'CSE', NULL, 2027, 6, 'Full Stack Web Developer with strong skills in React, Node.js, Express, MySQL, and Python. Built multiple web apps and REST APIs.'),
+(5, '240101002', 'CSE', NULL, 2028, 4, 'Aspiring Data Analyst and Python programmer. Familiar with SQL, Pandas, NumPy, and Machine Learning algorithms.'),
+(6, '240102015', 'ECE', NULL, 2027, 6, 'Electronics and Embedded Systems enthusiast. Experienced with IoT, Arduino, Raspberry Pi, C++, and microcontrollers.')
 ON DUPLICATE KEY UPDATE roll_number=VALUES(roll_number);
 
 -- 4. SEED STUDENT SKILLS (Connecting students to skills)

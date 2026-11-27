@@ -1,10 +1,12 @@
 const { pool } = require('../config/db');
 const {
     runIngestionCycle,
+    runMultiSourceExtraction,
     syncKrishanKumarLinkedInFeed
 } = require('../services/scraperService');
 const {
     runSchedulingCycle,
+    reapExpiredInternships,
     getOSDashboardTelemetry
 } = require('../services/osScheduler');
 
@@ -16,9 +18,11 @@ const {
  */
 async function getModerationQueue(req, res) {
     try {
+        await reapExpiredInternships();
+
         const [pendingJobs] = await pool.query(
             `SELECT i.id, i.title, i.company_name, i.work_mode, i.location,
-                    i.stipend_amount, i.min_cgpa, i.eligible_branches, i.apply_url,
+                    i.stipend_amount, i.min_cgpa, i.eligible_branches, i.eligible_batches, i.apply_url,
                     i.description, i.source, i.created_at, i.deadline,
                     u.full_name AS posted_by_name,
                     GROUP_CONCAT(sk.skill_name) AS required_skills
@@ -233,11 +237,12 @@ async function getOSTelemetry(req, res) {
  * ==============================================================================
  */
 async function syncLinkedInCreator(req, res) {
-    const { keyword, raw_text } = req.body || {};
+    const { keyword, target_batch, raw_text } = req.body || {};
 
     try {
         const results = await syncKrishanKumarLinkedInFeed({
-            keyword: keyword || 'internship',
+            keyword: keyword || '',
+            targetBatch: target_batch || 'ALL',
             raw_text: raw_text || null
         });
 
@@ -257,27 +262,88 @@ async function syncLinkedInCreator(req, res) {
 
 /**
  * ==============================================================================
+ * 7B. MULTI-SOURCE OPPORTUNITY EXTRACTION (POST /api/admin/extract-opportunities)
+ * ==============================================================================
+ * Extracts opportunities across Krishan Kumar LinkedIn, MAANG Career Pages,
+ * Unstop, LinkedIn Public Jobs, and Custom URLs/Text, filtered by Keyword & Passout Year.
+ */
+async function extractMultiSource(req, res) {
+    const { sources, keyword, target_batch, raw_text, custom_url, auto_approve } = req.body || {};
+
+    try {
+        const results = await runMultiSourceExtraction({
+            sources: Array.isArray(sources) && sources.length > 0
+                ? sources
+                : ['KRISHAN_KUMAR_LINKEDIN', 'MAANG_CAREERS', 'UNSTOP', 'LINKEDIN_PUBLIC'],
+            keyword: keyword || '',
+            targetBatch: target_batch || 'ALL',
+            raw_text: raw_text || null,
+            custom_url: custom_url || null,
+            autoApprove: Boolean(auto_approve),
+            adminUserId: req.user.id
+        });
+
+        return res.json({
+            success: true,
+            message: `Extraction complete across ${results.sourcesEvaluated.length} sources: ${results.newAdded} new opportunities added (${results.skippedDuplicates} duplicates skipped).`,
+            results
+        });
+    } catch (error) {
+        console.error('Error in multi-source extraction:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'Multi-source extraction error: ' + error.message
+        });
+    }
+}
+
+/**
+ * ==============================================================================
+ * 7C. REAP EXPIRED INTERNSHIPS ON DEMAND (POST /api/admin/reap-expired)
+ * ==============================================================================
+ */
+async function reapExpiredNow(req, res) {
+    try {
+        const result = await reapExpiredInternships();
+        return res.json({
+            success: true,
+            message: result.expiredCount > 0
+                ? `OS Process Reaper auto-terminated ${result.expiredCount} expired internship(s) and removed them from student view.`
+                : 'No expired internships found — all active drives are within their validity period.',
+            result
+        });
+    } catch (error) {
+        console.error('Error reaping expired drives:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'Error running OS process reaper: ' + error.message
+        });
+    }
+}
+
+/**
+ * ==============================================================================
  * 8. GET ACTIVE LISTED DRIVES (GET /api/admin/active-drives)
  * ==============================================================================
  * Returns all verified opportunities currently active on student feeds.
- * Also runs automated background cleanup for expired deadlines!
+ * Automatically reaps expired deadlines via the OS Process Reaper!
  */
 async function getActiveDrives(req, res) {
     try {
-        // Automatically expire drives where deadline has passed
-        await pool.query(
-            "UPDATE internships SET verification_status = 'REJECTED' WHERE deadline IS NOT NULL AND deadline < NOW() AND verification_status = 'VERIFIED'"
-        );
+        // OS Process Reaper: auto-expire drives where deadline has passed
+        await reapExpiredInternships();
 
         const [drives] = await pool.query(
             `SELECT i.id, i.title, i.company_name, i.work_mode, i.location,
-                    i.stipend_amount, i.min_cgpa, i.eligible_branches, i.apply_url,
+                    i.stipend_amount, i.min_cgpa, i.eligible_branches, i.eligible_batches, i.apply_url,
                     i.description, i.source, i.created_at, i.deadline,
+                    s.current_queue, s.aging_boost_score, s.final_priority_score,
                     s.apply_clicks, s.total_impressions
              FROM internships i
              LEFT JOIN mlfq_scheduler_state s ON i.id = s.internship_id
              WHERE i.verification_status = 'VERIFIED'
-             ORDER BY i.created_at DESC`
+               AND (i.deadline IS NULL OR i.deadline > NOW())
+             ORDER BY s.final_priority_score DESC, i.created_at DESC`
         );
 
         return res.json({
@@ -352,6 +418,8 @@ module.exports = {
     triggerAgingCycle,
     getOSTelemetry,
     syncLinkedInCreator,
+    extractMultiSource,
+    reapExpiredNow,
     getActiveDrives,
     removeActiveInternship
 };

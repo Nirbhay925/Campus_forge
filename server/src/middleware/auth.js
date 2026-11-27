@@ -12,7 +12,7 @@ const { pool } = require('../config/db');
  */
 async function authenticateToken(req, res, next) {
     const authHeader = req.headers['authorization'];
-    const token = authHeader && authHeader.split(' ')[1]; // "Bearer <TOKEN>"
+    const token = (authHeader && authHeader.split(' ')[1]) || req.query.token; // Support Header or ?token= for direct PDF tabs
 
     if (!token) {
         return res.status(401).json({

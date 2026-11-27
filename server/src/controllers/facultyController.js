@@ -56,6 +56,7 @@ async function postDrive(req, res) {
         stipend_amount,
         min_cgpa,
         eligible_branches,
+        eligible_batches,
         apply_url,
         description,
         deadline,
@@ -80,8 +81,8 @@ async function postDrive(req, res) {
         // 1. Insert into `internships` table
         const [insertRes] = await connection.query(
             `INSERT INTO internships 
-             (title, company_name, work_mode, location, stipend_amount, min_cgpa, eligible_branches, apply_url, description, source, posted_by_faculty_id, verification_status, deadline)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'FACULTY_WHATSAPP', ?, 'PENDING', ?)`,
+             (title, company_name, work_mode, location, stipend_amount, min_cgpa, eligible_branches, eligible_batches, apply_url, description, source, posted_by_faculty_id, verification_status, deadline)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'FACULTY_WHATSAPP', ?, 'PENDING', ?)`,
             [
                 title.trim(),
                 company_name.trim(),
@@ -90,6 +91,7 @@ async function postDrive(req, res) {
                 stipend_amount ? stipend_amount.trim() : 'Unspecified',
                 parseFloat(min_cgpa) || 0.0,
                 eligible_branches ? eligible_branches.trim() : 'ALL',
+                eligible_batches ? eligible_batches.trim() : 'ALL',
                 apply_url.trim(),
                 description.trim(),
                 facultyUserId,
@@ -190,6 +192,7 @@ async function batchPostDrives(req, res) {
                 stipend_amount,
                 min_cgpa,
                 eligible_branches,
+                eligible_batches,
                 apply_url,
                 description,
                 deadline,
@@ -200,8 +203,8 @@ async function batchPostDrives(req, res) {
 
             const [insertRes] = await connection.query(
                 `INSERT INTO internships 
-                 (title, company_name, work_mode, location, stipend_amount, min_cgpa, eligible_branches, apply_url, description, source, posted_by_faculty_id, verification_status, deadline)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'FACULTY_WHATSAPP', ?, 'PENDING', ?)`,
+                 (title, company_name, work_mode, location, stipend_amount, min_cgpa, eligible_branches, eligible_batches, apply_url, description, source, posted_by_faculty_id, verification_status, deadline)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'FACULTY_WHATSAPP', ?, 'PENDING', ?)`,
                 [
                     title.trim(),
                     company_name.trim(),
@@ -210,6 +213,7 @@ async function batchPostDrives(req, res) {
                     stipend_amount ? stipend_amount.trim() : 'Competitive / Industry Standard',
                     parseFloat(min_cgpa) || 0.0,
                     eligible_branches ? eligible_branches.trim() : 'CSE,IT,ECE',
+                    eligible_batches ? eligible_batches.trim() : 'ALL',
                     apply_url.trim(),
                     description ? description.trim() : `Off-campus opportunity shared by faculty for ${company_name} - ${title}.`,
                     facultyUserId,
@@ -294,6 +298,7 @@ async function getMyDrives(req, res) {
                 i.stipend_amount,
                 i.min_cgpa,
                 i.eligible_branches,
+                i.eligible_batches,
                 i.verification_status,
                 i.created_at,
                 i.deadline,
